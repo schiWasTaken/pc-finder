@@ -113,8 +113,8 @@
     details[open] summary:after { content: "−"; }
     .native-editor { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; }
     .editor-board-wrap { position:relative; flex:0 0 auto; padding: 7px; border: 1px solid #34475c; border-radius: 9px; background: #09121b; }
-    .editor-board { display: grid; grid-template-columns: repeat(10, 13px); grid-template-rows: repeat(23, 13px); gap: 1px; touch-action: none; user-select: none; }
-    .editor-cell { display:block; appearance:none; -webkit-appearance:none; width:13px; height:13px; min-width:13px; min-height:13px; margin:0; padding:0; border:1px solid #263747; border-radius:1px; background:#111b26; cursor:crosshair; pointer-events:auto; touch-action:none; user-select:none; }
+    .editor-board { display: grid; grid-template-columns: repeat(10, 17px); grid-template-rows: repeat(23, 17px); gap: 1px; touch-action: none; user-select: none; }
+    .editor-cell { display:block; appearance:none; -webkit-appearance:none; width:17px; height:17px; min-width:17px; min-height:17px; margin:0; padding:0; border:1px solid #263747; border-radius:1px; background:#111b26; cursor:crosshair; pointer-events:auto; touch-action:none; user-select:none; }
     .editor-cell.filled { border-color: rgba(0,0,0,.25); }
     .editor-cell.active-mino { outline:2px solid #f4f7fa; outline-offset:-3px; }
     .editor-cell:focus-visible { outline:2px solid var(--accent); outline-offset:1px; z-index:1; }
@@ -136,8 +136,8 @@
     .empty-cell-status.valid { color:var(--accent); }
     .height-marker { position:absolute; left:7px; right:7px; height:0; z-index:5; pointer-events:none; border-top:2px solid #f2c477; filter:drop-shadow(0 0 2px rgba(0,0,0,.85)); }
     .height-marker::before { content:""; position:absolute; left:-1px; top:-6px; width:0; height:0; border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:9px solid #f2c477; }
-    .height-marker-handle { position:absolute; left:-5px; top:-10px; width:18px; height:18px; border:1px solid #f2c477; border-radius:5px; background:#342a1b; cursor:ns-resize; pointer-events:auto; }
-    .height-marker-handle::after { content:"↕"; display:block; color:#ffe0a6; text-align:center; line-height:16px; font-size:11px; font-weight:800; }
+    .height-marker-handle { position:absolute; left:-23px; top:-10px; display:grid; place-items:center; width:18px; height:18px; padding:0; border:1px solid #f2c477; border-radius:5px; background:#342a1b; cursor:ns-resize; pointer-events:auto; }
+    .height-marker-handle::after { content:"↕"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ffe0a6; line-height:18px; font-family:Arial,sans-serif; font-size:13px; font-weight:700; transform:translateY(-1px); }
     .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .run-actions .btn { min-height: 43px; }
     .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -153,11 +153,16 @@
     .result-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0; }
     .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; }
     #solutionGrid { display:block; }
-    .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; }
+    .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; transition: border-color .18s, box-shadow .18s, background .18s; }
+    .solution-card.perfect-coverage { border-color: #b58c49; background: linear-gradient(150deg,rgba(91,68,35,.3),#101923 58%); box-shadow: 0 0 0 1px rgba(224,181,104,.13),0 8px 24px rgba(0,0,0,.2); }
+    .solution-card.perfect-coverage .solution-top { background: linear-gradient(90deg,rgba(128,91,35,.16),transparent); }
+    .solution-card.perfect-coverage .solution-probability { color: #ffdf9c; text-shadow: 0 0 16px rgba(242,196,119,.2); }
+    .solution-card.perfect-coverage .coverage-fill { background: linear-gradient(90deg,#c28c43,#f3d18b); }
+    .solution-perfect-flag { display: inline-flex; align-items: center; margin-top: 5px; padding: 3px 6px; border: 1px solid rgba(220,177,103,.42); border-radius: 5px; background: rgba(143,100,39,.2); color: #f2d59e; font-size: 8px; font-weight: 850; letter-spacing: .08em; white-space: nowrap; }
     .result-category { margin-top:16px; }
     .result-category:first-child { margin-top:0; }
-    .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 9px; padding-bottom:8px; border-bottom:1px solid #2b4055; }
-    .result-category-title { margin:0; color:#e4edf6; font-size:13px; font-weight:800; }
+    .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 10px; padding:8px 10px; border:1px solid #3b5269; border-left:3px solid var(--accent); border-radius:8px; background:linear-gradient(90deg,rgba(48,104,113,.2),rgba(17,28,40,.55)); }
+    .result-category-title { margin:0; color:#f0f6fb; font-size:13px; font-weight:800; letter-spacing:.035em; }
     .result-category-count { color:var(--muted); font-size:10px; }
     .solution-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; }
     .solution-name { color: #dce7f2; font-size: 11px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
@@ -166,12 +171,23 @@
     .coverage-track { width:100%; height:4px; margin-top:5px; overflow:hidden; border-radius:99px; background:#263747; }
     .coverage-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,#278f89,#65d6c4); }
     .solution-count { margin-top:4px; color:var(--muted); font-size:9px; white-space:nowrap; }
-    .solution-preview-wrap { display:flex; align-items:center; justify-content:center; min-height:150px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
-    .solution-board { display:grid; grid-template-columns:repeat(10,11px); grid-template-rows:repeat(23,11px); gap:1px; padding:5px; border:1px solid #2b3c50; border-radius:5px; background:#09121b; }
+    .solution-preview-wrap { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; min-height:170px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
+    .solution-animation-pane,.solution-overview-pane { display:flex; flex-direction:column; align-items:center; min-width:0; }
+    .solution-animation-pane { width:100%; }
+    .solution-overview-pane { max-width:108px; }
+    .solution-board { display:grid; grid-template-columns:repeat(10,11px); gap:1px; padding:5px; border:1px solid #2b3c50; border-radius:5px; background:#09121b; }
+    .solution-board.overview { grid-template-columns:repeat(10,8px); padding:4px; }
     .solution-cell { width:11px; height:11px; border:1px solid #263747; background:#111b26; }
+    .solution-board.overview .solution-cell { width:8px; height:8px; border-width:1px; }
+    .solution-preview-caption { margin-bottom:6px; color:#b7c7d8; font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+    .solution-preview-controls { display:flex; align-items:center; justify-content:center; gap:5px; width:100%; margin-top:8px; }
+    .solution-preview-controls .btn { min-width:34px; min-height:27px; padding:4px 7px; font-size:10px; }
+    .solution-preview-controls .preview-play { min-width:58px; }
     .solution-cell.filled { border-color:rgba(0,0,0,.25); }
     .solution-cell.active-mino { outline:1px solid #f4f7fa; outline-offset:-2px; }
-    .solution-preview-meta { margin-left:12px; color:var(--muted); font-size:10px; line-height:1.5; }
+    .solution-preview-meta { width:100%; min-width:0; margin-top:6px; color:var(--muted); font-size:10px; line-height:1.5; text-align:center; font-variant-numeric:tabular-nums; }
+    .solution-step-track { width:100%; max-width:160px; height:3px; margin:6px auto 0; overflow:hidden; border-radius:99px; background:#263747; }
+    .solution-step-fill { width:0; height:100%; border-radius:inherit; background:var(--accent); transition:width .2s linear; }
     .solution-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-top: 1px solid #253647; color: var(--muted); font-size: 10px; }
     .solution-foot a, .all-link { color: #8edfd1; text-decoration: none; }
     .solution-foot a:hover, .all-link:hover { text-decoration: underline; }
@@ -187,13 +203,39 @@
     .results-modal > .card-body { overflow:visible; }
     .abort-button { color:#ffc5c5; border-color:#78434b; background:#321f29; }
     .abort-button:hover { background:#492530; }
+    .results-toggle { min-width:128px; min-height:42px; padding:8px 13px; border:1px solid #3d6370; background:linear-gradient(180deg,#1a3441,#122632); color:#b9f4e9; font-size:13px; letter-spacing:.02em; }
+    .results-toggle .toggle-arrow { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:6px; background:rgba(101,214,196,.14); font-size:19px; line-height:1; transition:transform .16s; }
+    .results-toggle[aria-expanded="true"] .toggle-arrow { transform:rotate(180deg); }
+    .results-toggle.searching { border-color:#c99a4a; background:linear-gradient(180deg,#49351f,#2c241b); color:#ffe0a2; box-shadow:0 0 0 3px rgba(242,196,119,.12); }
+    .results-toggle.searching .toggle-arrow { background:rgba(242,196,119,.16); }
+    .profile-tools { display:flex; align-items:center; justify-content:flex-end; gap:7px; min-width:0; }
+    .profile-select { width:150px; max-width:42vw; padding:7px 8px; font-size:11px; }
+    .profile-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+    .queue-head-actions { display:flex; align-items:center; gap:8px; }
+    .queue-quick { margin-bottom:13px; }
+    .queue-quick .field { padding:8px 10px; font:12px ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.06em; }
+    .queue-quick .help { margin-top:5px; }
+    .result-filterbar { display:flex; align-items:center; gap:10px; margin-top:12px; padding:8px 10px; border:1px solid #2b4055; border-radius:10px; background:#0d1722; }
+    .filter-menu { position:relative; flex:0 0 auto; }
+    .filter-menu > summary { display:flex; align-items:center; gap:9px; min-height:31px; padding:5px 9px; border:1px solid #344b61; border-radius:8px; background:#152333; color:#dce8f4; font-size:11px; font-weight:750; cursor:pointer; list-style:none; user-select:none; }
+    .filter-menu > summary::-webkit-details-marker { display:none; }
+    .filter-menu > summary::after { content:'▾'; color:var(--muted); font-size:10px; transition:transform .15s; }
+    .filter-menu[open] > summary { border-color:#4a8c89; color:#aeece1; }
+    .filter-menu[open] > summary::after { transform:rotate(180deg); }
+    .filter-count { min-width:15px; padding:2px 5px; border-radius:5px; background:#263b4e; color:#b8c8d9; font-size:9px; text-align:center; }
+    .filter-menu-panel { position:absolute; top:calc(100% + 8px); left:0; z-index:15; display:grid; gap:10px; width:min(340px,calc(100vw - 46px)); padding:13px; border:1px solid #3a5269; border-radius:10px; background:#111d2a; box-shadow:0 14px 34px rgba(0,0,0,.48); }
+    .filter-menu-panel .checkline { align-items:center; color:#d1deea; }
+    .filter-menu-panel .checkline input { margin:0; }
+    .filter-note { padding-top:9px; border-top:1px solid rgba(57,77,99,.5); color:#b6c1cd; font-size:10px; line-height:1.5; }
+    .filter-summary { margin-left:auto; color:var(--muted); font-size:10px; text-align:right; }
+    .filter-empty { padding:15px; border:1px dashed #3b4d61; border-radius:9px; color:var(--muted); text-align:center; font-size:11px; }
     .modal h2 { font-size: 18px; margin: 0 0 8px; }
     .modal p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 16px; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .footer { color: #70849a; font-size: 10px; padding: 14px 3px 3px; text-align: center; }
     @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
     @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(23, 12px); } .editor-cell { width:12px;height:12px; } }
+    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(23, 15px); } .editor-cell { width:15px;height:15px;min-width:15px;min-height:15px; } .solution-preview-wrap { gap:8px; padding:9px; } .solution-board { grid-template-columns:repeat(10,9px); } .solution-board .solution-cell { width:9px;height:9px; } .solution-preview-wrap .solution-board.overview { grid-template-columns:repeat(10,7px); } .solution-preview-wrap .solution-board.overview .solution-cell { width:7px;height:7px; } }
   </style>
 </head>
 <body>
@@ -204,7 +246,7 @@
     </div>
     <div class="top-actions">
       <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
-      <button class="btn subtle" id="viewResultsButton">View results</button>
+      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">Results</span><span class="toggle-arrow" aria-hidden="true">↓</span></button>
       <button class="btn subtle" id="setupButton">Choose folder</button>
     </div>
   </header>
@@ -215,6 +257,10 @@
         <div class="card">
           <div class="card-head">
             <div><div class="eyebrow">01 / Board</div><h2 class="card-title">Starting field</h2></div>
+            <div class="profile-tools">
+              <select class="field profile-select" id="boardProfiles" aria-label="Load saved board profile"><option value="">Board profiles…</option></select>
+              <button type="button" class="btn subtle hidden" id="saveProfileButton">Save profile</button>
+            </div>
           </div>
           <div class="card-body">
             <div class="fumen-input-head"><label for="fumenCodeInput">Fumen code</label><button type="button" class="btn subtle" id="revertFumenButton" disabled>Revert to pasted version</button></div>
@@ -247,10 +293,16 @@
         <div class="card">
           <div class="card-head">
             <div><div class="eyebrow">02 / Queue</div><h2 class="card-title">Known pieces and 7-bag</h2></div>
-            <span class="muted small">In draw order</span>
+            <div class="queue-head-actions"><button type="button" class="btn subtle" id="clearQueueButton" title="Reset all queue settings to their defaults">Clear</button></div>
           </div>
           <div class="card-body">
-            <div class="section-label"><span title="Enter up to five visible queue pieces in draw order. Leave all blank to search unknown 7-bag sequences.">Visible sequence</span><span class="muted small">1–5</span></div>
+            <div class="queue-quick">
+              <div class="section-label"><label for="queueQuickInput">Quick piece input</label><span class="muted small">up to 14 characters</span></div>
+              <input class="field" id="queueQuickInput" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. iolts--j" maxlength="14" aria-describedby="queueQuickHelp">
+              <div class="help" id="queueQuickHelp">Slots: 5 visible pieces → current piece → hold; then list already-used bag pieces (e.g. iolts--szj). When bag history is present, all 7 slots are kept so a history piece cannot be confused with a queue piece.</div>
+              <div class="notice error hidden" id="queueQuickError" style="margin-top:7px"></div>
+            </div>
+            <div class="section-label"><span title="Enter up to five visible queue pieces in draw order. Leave all blank to search unknown 7-bag sequences.">Visible Piece Queue</span><span class="muted small">1–5</span></div>
             <div class="piece-grid" id="queueGrid"></div>
             <details id="extraPiecesDetails" open>
               <summary title="Optional active piece and initial hold slot.">Current piece and hold</summary>
@@ -264,7 +316,7 @@
             </details>
 
             <div class="divider"></div>
-            <div class="section-label"><span title="Mark pieces already drawn from the current 7-bag before the visible sequence.">Current bag history</span><span class="muted small">Optional</span></div>
+            <div class="section-label"><span title="Mark pieces already drawn from the current 7-bag before the visible sequence.">Pieces already used from current bag</span><span class="muted small">Optional</span></div>
             <div class="history-grid" id="historyGrid"></div>
 
             <div class="divider"></div>
@@ -279,9 +331,14 @@
             </div>
 
             <div style="margin-top:15px">
-              <div class="section-label"><span>Generated pattern</span><button class="btn subtle" id="copyPatternButton">Copy</button></div>
+              <div class="section-label"><span id="patternSectionTitle">Generated pattern</span><button class="btn subtle" id="copyPatternButton">Copy</button></div>
               <div class="pattern-box" id="patternPreview">*p7, *p3</div>
               <div class="pattern-meta"><span class="help" id="patternMeta"></span><span class="small muted" id="patternPieces"></span></div>
+              <label class="checkline" style="margin-top:11px"><input type="checkbox" id="manualPatternToggle"><span>Override pattern manually</span></label>
+              <div id="manualPatternPanel" class="hidden" style="margin-top:9px">
+                <textarea class="field" id="manualPatternInput" rows="3" spellcheck="false" placeholder="*p7&#10;I, [^I]p3"></textarea>
+                <div class="help" style="margin-top:5px">Solution Finder pattern syntax. Use one pattern per line; # starts a comment. Example: <code>*p7</code> or <code>I, [^I]p3</code>.</div>
+              </div>
               <div id="patternError" class="notice error hidden" style="margin-top:9px"></div>
             </div>
           </div>
@@ -320,6 +377,19 @@
               <div class="result-head">
                 <div class="tab-row" id="resultTabs"><button class="tab active" data-kind="minimal">Minimal</button><button class="tab" data-kind="unique">Unique</button></div>
               </div>
+              <div class="result-filterbar" id="solutionFilters">
+                <details class="filter-menu" id="filterMenu">
+                  <summary><span>Filters</span><span class="filter-count" id="filterCount">0</span></summary>
+                  <div class="filter-menu-panel">
+                    <label class="checkline"><input type="checkbox" id="filterB2B"><span>B2B-preserving (All-Mini+ / All-Spin)</span></label>
+                    <label class="checkline"><input type="checkbox" id="filterCombo"><span>Combo-preserving</span></label>
+                    <label class="checkline"><input type="checkbox" id="filterIQuad"><span>Ends with I-piece quad</span></label>
+                    <label class="checkline"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
+                    <div class="filter-note">Filters replay the split Fumen placements; Solution Finder’s own queue/hold-aware search is authoritative, and this wrapper does not add a separate first-piece heuristic. Duplicate-piece exclusion rejects a sequence if any piece type appears more than once across its placements. B2B assumes an active chain and TETR.IO All-Mini+/All-Spin rules; spin evidence is inferred conservatively from immobility and T-spin corners because Fumen does not preserve the complete input history. If B2B is the only active filter, unanalysable Fumens are retained and counted as not analyzable instead of being discarded; when combined with another filter, an unanalysable result is excluded. Combo requires every placement after its first line clear to clear another line.</div>
+                  </div>
+                </details>
+                <span class="filter-summary" id="filterSummary">All solutions</span>
+              </div>
               <div class="result-summary" id="resultMetrics"></div>
               <div class="result-tools"><span class="help" id="resultSubheading">No search has been run yet. This window can be opened at any time.</span><a class="all-link hidden" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
               <div class="result-grid" id="solutionGrid"></div>
@@ -342,6 +412,17 @@
       <div class="notice" id="setupMessage"></div>
       <div class="modal-actions"><button class="btn subtle" id="cancelSetupButton">Close</button><button class="btn primary" id="chooseSetupFolderButton">Browse for folder</button></div>
     </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="profileModal" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <div class="eyebrow">Board profiles</div>
+      <h2 id="profileModalTitle">Save this board</h2>
+      <p>Profiles store the Fumen code only. Your current board snapshot remains the editor's Revert target.</p>
+      <label class="small muted" for="profileNameInput">Profile name</label>
+      <input class="field" id="profileNameInput" type="text" maxlength="60" placeholder="e.g. 6-line left well" style="margin-top:6px">
+      <div class="profile-modal-actions"><button class="btn subtle" id="cancelProfileSave">Cancel</button><button class="btn primary" id="confirmProfileSave">Save profile</button></div>
+    </section>
   </div>
 
   <script type="module">
@@ -370,7 +451,13 @@
       lastPattern: '',
       lastCommand: '',
       activeRequestId: null,
-      abortRequested: false
+      abortRequested: false,
+      profiles: [],
+      activeProfileName: '',
+      filters: { b2b:false, combo:false, iQuad:false, noDuplicates:false },
+      filterAnalysisCache: new Map(),
+      solutionPreviews: [],
+      previewAnimationTimer: null
     };
 
     const PIECE_CELLS = {
@@ -491,6 +578,94 @@
       return { queue, queueSlots, current, hold, sequence, history, sameBag, boundary, nextTarget, holdInCurrentBag: $('holdInCurrentBag').checked };
     }
 
+    let syncingQuickQueue = false;
+    function syncQuickQueueFromControls() {
+      if (syncingQuickQueue) return;
+      const slots = [];
+      for (let i=1; i<=5; i++) slots.push($(`queue${i}`).value || '-');
+      slots.push($('currentPiece').value || '-');
+      slots.push($('holdPiece').value || '-');
+      // Bag history is a set of marked pieces, so emit its selected letters
+      // compactly after the seven positional queue slots (e.g. iolts--szj).
+      const history = new Set([...$('historyGrid').querySelectorAll('input:checked')].map(input => input.value));
+      // History is appended after seven positional slots. Keep the empty slots
+      // when history exists so a history-only Z is `-------z`, not `z`.
+      if (history.size === 0) while (slots.length && slots[slots.length-1] === '-') slots.pop();
+      $('queueQuickInput').value = (slots.join('') + PIECES.filter(piece => history.has(piece)).join('')).toLowerCase();
+      $('queueQuickError').classList.add('hidden');
+      $('queueQuickInput').removeAttribute('aria-invalid');
+    }
+
+    function applyQuickQueueInput() {
+      const raw = $('queueQuickInput').value.replace(/\s+/g, '').toUpperCase();
+      const slots = raw.slice(0,7).padEnd(7, '-');
+      const historyText = raw.slice(7).replace(/-/g, '');
+      const historyPieces = [...historyText];
+      const historyValid = /^[IOTSZLJ]*$/.test(historyText) && new Set(historyPieces).size === historyPieces.length;
+      if (raw.length > 14 || !/^[IOTSZLJ-]{0,7}$/.test(raw.slice(0,7)) || !historyValid) {
+        $('queueQuickInput').setAttribute('aria-invalid', 'true');
+        $('queueQuickError').textContent = raw.length > 14
+          ? 'The quick input allows 7 queue positions plus up to 7 distinct bag-history pieces.'
+          : 'Use I, O, T, S, Z, L, J and “-” in the first 7 slots; after that, list each used bag piece once (for example: iolts--szj).';
+        $('queueQuickError').classList.remove('hidden');
+        return false;
+      }
+      syncingQuickQueue = true;
+      try {
+        for (let i=0; i<5; i++) {
+          const select = $(`queue${i+1}`);
+          select.value = slots[i] === '-' ? '' : slots[i];
+          select.dispatchEvent(new Event('change', { bubbles:true }));
+        }
+        for (const [index,id] of [[5,'currentPiece'],[6,'holdPiece']]) {
+          const select = $(id);
+          select.value = slots[index] === '-' ? '' : slots[index];
+          select.dispatchEvent(new Event('change', { bubbles:true }));
+        }
+        for (const input of $('historyGrid').querySelectorAll('input')) {
+          input.checked = historyPieces.includes(input.value);
+        }
+      } finally {
+        syncingQuickQueue = false;
+      }
+      $('queueQuickError').classList.add('hidden');
+      $('queueQuickInput').removeAttribute('aria-invalid');
+      const seq = getInputs().sequence;
+      $('currentBagCount').max = String(seq.length);
+      if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+      updatePattern();
+      return true;
+    }
+
+    function clearQueueToDefaults() {
+      syncingQuickQueue = true;
+      try {
+        for (let i=1; i<=5; i++) {
+          const select = $(`queue${i}`);
+          select.value = '';
+          select.dispatchEvent(new Event('change', { bubbles:true }));
+        }
+        for (const id of ['currentPiece','holdPiece']) {
+          const select = $(id);
+          select.value = '';
+          select.dispatchEvent(new Event('change', { bubbles:true }));
+        }
+        $('holdInCurrentBag').checked = true;
+        $('historyGrid').querySelectorAll('input').forEach(input => input.checked = false);
+        $('allSequenceInCurrentBag').checked = true;
+        $('currentBagCount').value = '5';
+        $('nextBagCount').value = '3';
+        $('boundaryControl').classList.add('hidden');
+        $('queueQuickInput').value = '';
+        $('queueQuickError').classList.add('hidden');
+        $('queueQuickInput').removeAttribute('aria-invalid');
+      } finally {
+        syncingQuickQueue = false;
+      }
+      $('currentBagCount').max = '5';
+      updatePattern();
+    }
+
     function makePattern() {
       const x = getInputs();
       const firstBlank = x.queueSlots.indexOf('');
@@ -544,6 +719,28 @@
     }
 
     function updatePattern() {
+      if ($('manualPatternToggle').checked) {
+        const manual = $('manualPatternInput').value.trim();
+        const meaningful = manual.split(/\r?\n/).map(line => line.replace(/#.*$/, '').trim()).filter(Boolean);
+        $('patternSectionTitle').textContent = 'Manual pattern override';
+        if (!meaningful.length) {
+          $('patternPreview').textContent = 'Manual pattern required';
+          $('patternError').textContent = 'Enter at least one Solution Finder pattern. Lines beginning with # are comments.';
+          $('patternError').classList.remove('hidden');
+          $('patternMeta').textContent = 'The generated queue pattern is being ignored.';
+          $('patternPieces').textContent = '';
+          state.lastPattern = '';
+        } else {
+          $('patternError').classList.add('hidden');
+          $('patternPreview').textContent = manual;
+          $('patternMeta').textContent = 'Manual override · generated queue settings are ignored';
+          $('patternPieces').textContent = 'Custom pattern';
+          state.lastPattern = manual;
+        }
+        setRunButtons();
+        return;
+      }
+      $('patternSectionTitle').textContent = 'Generated pattern';
       const result = makePattern();
       if (result.error) {
         $('patternPreview').textContent = 'Pattern unavailable';
@@ -606,15 +803,24 @@
         status.textContent = 'Load a Fumen to check empty cells in the highlighted area.';
         return;
       }
-      let occupied = 0;
-      for (let y = 0; y < lineCount; y++) {
-        for (let x = 0; x < 10; x++) if (pieceColorKey(field.at(x,y))) occupied++;
+      const occupiedCells = new Set();
+      // SFinder verifies clearLines * 10 - total field blocks (not merely
+      // blocks below the height marker). Fumen's page field excludes its
+      // operation, while SFinder's FumenLoader includes that mino.
+      for (let y = 0; y < EDITOR_HEIGHT; y++) {
+        for (let x = 0; x < 10; x++) if (pieceColorKey(field.at(x,y))) occupiedCells.add(`${x},${y}`);
       }
+      if (page && page.operation && page.flags?.lock !== false && typeof page.mino === 'function') {
+        try {
+          for (const pos of page.mino().positions()) occupiedCells.add(`${pos.x},${pos.y}`);
+        } catch (_) {}
+      }
+      const occupied = occupiedCells.size;
       const empty = lineCount * 10 - occupied;
       const valid = empty >= 0 && empty % 4 === 0;
       status.className = `empty-cell-status ${valid ? 'valid' : 'warning'}`;
-      status.textContent = `Highlighted area: ${empty} empty cells${valid ? ' · divisible by 4' : ' · should be a multiple of 4'}`;
-      status.title = `${occupied} occupied + ${empty} empty = ${lineCount * 10} cells`;
+      status.textContent = `Solver input: ${occupied} occupied · ${empty} empty cells${valid ? ' · divisible by 4' : ' · must be a non-negative multiple of 4'}`;
+      status.title = `Solution Finder checks ${lineCount} × 10 − ${occupied} total field blocks = ${empty} empty cells.`;
     }
     function setEditorStatus(message, error=false) {
       const el = $('editorStatus'); if (!el) return;
@@ -678,6 +884,76 @@
       $('revertFumenButton').disabled = !editorBaseEncoded || code === editorBaseEncoded;
       setRunButtons();
       updateClearLineInfo();
+      updateProfileSaveButton();
+    }
+
+    function updateProfileSaveButton() {
+      const button = $('saveProfileButton');
+      if (!button) return;
+      let code = '';
+      try { code = normalizeFumen($('fumenCodeInput').value); } catch (_) {}
+      const current = state.profiles.find(item => item.name === state.activeProfileName);
+      const savedCode = current ? current.code : '';
+      button.classList.toggle('hidden', !code || code === savedCode);
+      button.disabled = !code;
+      button.textContent = current ? 'Save changes' : 'Save profile';
+    }
+
+    function renderProfileOptions() {
+      const select = $('boardProfiles');
+      const selected = state.activeProfileName;
+      select.replaceChildren(new Option('Board profiles…', ''));
+      for (const profile of state.profiles) select.add(new Option(profile.name, profile.name));
+      select.value = state.profiles.some(item => item.name === selected) ? selected : '';
+      if (!select.value) state.activeProfileName = '';
+      updateProfileSaveButton();
+    }
+
+    async function loadBoardProfiles() {
+      try {
+        const data = await api('/api/profiles');
+        state.profiles = Array.isArray(data.profiles) ? data.profiles.filter(item => item && typeof item.name === 'string' && typeof item.code === 'string') : [];
+        renderProfileOptions();
+      } catch (error) {
+        $('boardProfiles').replaceChildren(new Option('Profiles unavailable', ''));
+        $('boardProfiles').title = error.message;
+      }
+    }
+
+    async function persistBoardProfiles() {
+      const data = { profiles: state.profiles };
+      await api('/api/profiles', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) });
+    }
+
+    function showProfileSaveDialog() {
+      const current = state.profiles.find(item => item.name === state.activeProfileName);
+      $('profileNameInput').value = current ? current.name : '';
+      $('profileModal').classList.remove('hidden');
+      $('profileNameInput').focus();
+    }
+
+    async function confirmProfileSave() {
+      const name = $('profileNameInput').value.trim();
+      if (!name) { $('profileNameInput').focus(); return; }
+      let code;
+      try { code = normalizeFumen($('fumenCodeInput').value); }
+      catch (error) { alert(error.message); return; }
+      const previousProfiles = state.profiles.map(item => ({ ...item }));
+      const previousActiveName = state.activeProfileName;
+      const index = state.profiles.findIndex(item => item.name.toLowerCase() === name.toLowerCase());
+      if (index >= 0) state.profiles[index] = { name, code };
+      else state.profiles.push({ name, code });
+      state.activeProfileName = name;
+      try {
+        await persistBoardProfiles();
+        renderProfileOptions();
+        $('profileModal').classList.add('hidden');
+      } catch (error) {
+        state.profiles = previousProfiles;
+        state.activeProfileName = previousActiveName;
+        renderProfileOptions();
+        alert(`Could not save board profiles: ${error.message}`);
+      }
     }
 
     function loadEditorFromCode(sourceCode = $('fumenCodeInput').value, preserveBase = false) {
@@ -905,11 +1181,26 @@
     });
     window.addEventListener('pcfinder-fumen-codec-error', () => setEditorStatus('Fumen codec could not load. Check your internet connection.', true));
     $('fumenCodeInput').addEventListener('input', () => {
+      updateProfileSaveButton();
       if (!editorCodecReady) return;
       clearTimeout(fumenInputTimer);
       fumenInputTimer = setTimeout(() => loadEditorFromCode(), 250);
     });
     $('revertFumenButton').addEventListener('click', revertEditorToInitial);
+    $('boardProfiles').addEventListener('change', () => {
+      const profile = state.profiles.find(item => item.name === $('boardProfiles').value);
+      if (!profile) { state.activeProfileName = ''; updateProfileSaveButton(); return; }
+      state.activeProfileName = profile.name;
+      if (!loadEditorFromCode(profile.code, false)) {
+        state.activeProfileName = '';
+        $('boardProfiles').value = '';
+      }
+      updateProfileSaveButton();
+    });
+    $('saveProfileButton').addEventListener('click', showProfileSaveDialog);
+    $('cancelProfileSave').addEventListener('click', () => $('profileModal').classList.add('hidden'));
+    $('confirmProfileSave').addEventListener('click', confirmProfileSave);
+    $('profileNameInput').addEventListener('keydown', event => { if (event.key === 'Enter') confirmProfileSave(); });
 
     function setConnection(ok, text) {
       $('connectionDot').className = `dot ${ok ? 'ok' : 'bad'}`;
@@ -993,25 +1284,57 @@
     function showResultArea() {
       $('resultsModal').classList.remove('hidden');
       $('resultsContent').classList.remove('hidden');
+      updateViewResultsButton();
+      startSolutionPreviewAnimation();
+    }
+
+    function hideResultArea() {
+      $('resultsModal').classList.add('hidden');
+      stopSolutionPreviewAnimation();
+      updateViewResultsButton();
     }
 
     function updateViewResultsButton() {
-      $('viewResultsButton').disabled = false;
+      const button = $('viewResultsButton');
+      const open = !$('resultsModal').classList.contains('hidden');
+      button.disabled = false;
+      button.classList.toggle('searching', state.busy);
+      button.setAttribute('aria-expanded', String(open));
+      button.querySelector('.toggle-label').textContent = state.busy ? (open ? 'Searching' : 'Search running') : (open ? 'Hide results' : 'View results');
+      button.querySelector('.toggle-arrow').textContent = open ? '↑' : '↓';
+      button.title = state.busy ? 'Search is running. Click to show or hide progress and abort controls.' : 'Show or hide the latest results';
     }
 
     async function runSolver(mode) {
       if (!state.configured) { $('setupModal').classList.remove('hidden'); return; }
-      const pattern = makePattern();
-      if (pattern.error) { updatePattern(); return; }
+      updatePattern();
+      const pattern = state.lastPattern;
+      if (!pattern) return;
       let tetfu;
       try { tetfu = normalizeFumen($('fumenCodeInput').value); }
       catch (err) { alert(err.message); return; }
+      const pageNumber = editorPages && editorPages.length ? Math.max(1, Math.min(editorPages.length, editorPageIndex + 1)) : 1;
+      const selectedPage = editorPages && editorPages[pageNumber - 1];
       const clearLines = Number($('clearLines').value);
       const threads = Number($('threads').value);
       const treeDepth = Number($('treeDepth').value);
       if (!Number.isInteger(clearLines) || clearLines < 1 || clearLines > 20) { alert('Clear lines must be between 1 and 20.'); return; }
       if (!Number.isInteger(threads) || threads < 1 || threads > 64) { alert('Threads must be between 1 and 64.'); return; }
       if (!Number.isInteger(treeDepth) || treeDepth < 1 || treeDepth > 20) { alert('Tree depth must be between 1 and 20.'); return; }
+      if (selectedPage && selectedPage.field && typeof selectedPage.field.at === 'function') {
+        const occupiedCells = new Set();
+        for (let y = 0; y < EDITOR_HEIGHT; y++) for (let x = 0; x < 10; x++) {
+          if (pieceColorKey(selectedPage.field.at(x,y))) occupiedCells.add(`${x},${y}`);
+        }
+        if (selectedPage.operation && selectedPage.flags?.lock !== false && typeof selectedPage.mino === 'function') {
+          try { for (const pos of selectedPage.mino().positions()) occupiedCells.add(`${pos.x},${pos.y}`); } catch (_) {}
+        }
+        const emptyCells = clearLines * 10 - occupiedCells.size;
+        if (emptyCells < 0 || emptyCells % 4 !== 0) {
+          alert(`Solution Finder cannot search this field: ${emptyCells} empty cells remain for ${clearLines} target lines. The value must be a non-negative multiple of 4. Adjust the selected Fumen page, board, or maximum height / lines.`);
+          return;
+        }
+      }
       setBusy(true, mode);
       state.activeRequestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
       state.abortRequested = false;
@@ -1021,12 +1344,12 @@
       $('resultStatus').textContent = `Running ${mode} with clear-line ${clearLines}`;
       $('resultMetrics').innerHTML = '';
       $('solutionGrid').innerHTML = '';
-      showResultArea();
+      hideResultArea();
       $('consoleOutput').textContent = 'Starting Solution Finder…';
-      $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nClear lines: ${clearLines}\nPatterns: ${pattern.pattern}`;
+      $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nFumen page: ${pageNumber}\nClear lines: ${clearLines}\nPatterns: ${pattern}`;
       try {
         const payload = {
-          mode, tetfu, pattern: pattern.pattern, requestId: state.activeRequestId,
+          mode, tetfu, page: pageNumber, pattern, requestId: state.activeRequestId,
           clearLines, threads, treeDepth,
           hold: $('allowHold').checked ? 'use' : 'avoid',
           drop: $('dropMode').value
@@ -1047,9 +1370,10 @@
           $('resultTabs').classList.add('hidden');
           $('percentCard').style.display = 'none';
           state.hasResults = true;
+          showResultArea();
           return;
         }
-        $('runDetails').textContent = `Command: ${result.command}\nPattern: ${pattern.pattern}\nOutput: ${result.outputFolder}\nExit code: ${result.exitCode}`;
+        $('runDetails').textContent = `Command: ${result.command}\nFumen page: ${pageNumber}\nPattern: ${pattern}\nOutput: ${result.outputFolder}\nExit code: ${result.exitCode}`;
         if (mode === 'path') {
           state.parsed.minimal = result.minimalAvailable ? await loadPathHtml(result.runId, 'minimal') : null;
           state.parsed.unique = result.uniqueAvailable ? await loadPathHtml(result.runId, 'unique') : null;
@@ -1072,6 +1396,7 @@
           $('resultMetrics').innerHTML = extractPercentMetric(result.console);
         }
         state.hasResults = true;
+        showResultArea();
       } catch (err) {
         $('resultHeading').textContent = 'Search failed';
         $('resultStatus').textContent = err.message;
@@ -1213,18 +1538,22 @@
       const match = String(href || '').match(/v115@[A-Za-z0-9+\/?=._-]+/i);
       return match ? match[0].replace(/[),.;]+$/, '') : '';
     }
-    function buildNativeBoard(field, page, className='solution-board') {
+    function buildNativeBoard(field, page, className='solution-board', rowCount=EDITOR_HEIGHT, cellSize=11) {
       const grid = document.createElement('div');
       grid.className = className;
+      grid.style.gridTemplateRows = `repeat(${rowCount}, ${cellSize}px)`;
+      grid.style.gridTemplateColumns = `repeat(10, ${cellSize}px)`;
       const activeCells = operationCellKeys(page);
       const activeType = page && page.operation ? page.operation.type : '';
-      for (let y=EDITOR_HEIGHT-1; y>=0; y--) {
+      for (let y=rowCount-1; y>=0; y--) {
         for (let x=0; x<10; x++) {
           const settledKey = pieceColorKey(field.at(x,y));
           const isActive = !!activeType && activeCells.has(`${x},${y}`);
           const key = isActive ? pieceColorKey(activeType) : settledKey;
           const cell = document.createElement('span');
           cell.className = 'solution-cell';
+          cell.style.width = `${cellSize}px`;
+          cell.style.height = `${cellSize}px`;
           if (key) { cell.classList.add('filled'); cell.style.background = EDITOR_COLORS[key] || '#9aa7b6'; }
           if (isActive) cell.classList.add('active-mino');
           grid.append(cell);
@@ -1232,6 +1561,100 @@
       }
       return grid;
     }
+    function updateSolutionPreviewFrame(preview) {
+      const page = preview.pages[preview.index];
+      const field = page && page.field;
+      if (!field || typeof field.at !== 'function') return;
+      const activeCells = operationCellKeys(page);
+      const activeType = page.operation ? page.operation.type : '';
+      for (let y=0; y<EDITOR_HEIGHT; y++) {
+        for (let x=0; x<10; x++) {
+          const viewIndex = (EDITOR_HEIGHT - 1 - y) * 10 + x;
+          const cell = preview.board.children[viewIndex];
+          if (!cell) continue;
+          const isActive = !!activeType && activeCells.has(`${x},${y}`);
+          const key = isActive ? pieceColorKey(activeType) : pieceColorKey(field.at(x,y));
+          cell.className = `solution-cell${key ? ' filled' : ''}${isActive ? ' active-mino' : ''}`;
+          cell.style.background = key ? (EDITOR_COLORS[key] || '#9aa7b6') : '';
+        }
+      }
+      const stepLabel = page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state');
+      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}`;
+      preview.progressFill.style.width = `${((preview.index + 1) / preview.pages.length) * 100}%`;
+      if (preview.playButton) {
+        preview.playButton.textContent = preview.playing ? 'Ⅱ' : '▶';
+        preview.playButton.setAttribute('aria-label', preview.playing ? 'Pause animation' : 'Play animation');
+        preview.playButton.title = preview.playing ? 'Pause animation' : 'Play animation';
+      }
+    }
+
+    function startSolutionPreviewAnimation() {
+      if ($('resultsModal').classList.contains('hidden')) return;
+      const shouldAnimate = state.solutionPreviews.some(preview => preview.playing && preview.pages.length > 1);
+      if (!shouldAnimate) { stopSolutionPreviewAnimation(); return; }
+      if (state.previewAnimationTimer) return;
+      state.previewAnimationTimer = window.setInterval(() => {
+        if ($('resultsModal').classList.contains('hidden')) {
+          stopSolutionPreviewAnimation();
+          return;
+        }
+        for (const preview of state.solutionPreviews) {
+          if (!preview.playing || preview.pages.length < 2) continue;
+          preview.index = (preview.index + 1) % preview.pages.length;
+          updateSolutionPreviewFrame(preview);
+        }
+      }, 850);
+    }
+
+    function setSolutionPreviewPage(preview, index) {
+      if (!preview || !preview.pages.length) return;
+      preview.index = (index + preview.pages.length) % preview.pages.length;
+      updateSolutionPreviewFrame(preview);
+    }
+
+    function setSolutionPreviewPlaying(preview, playing) {
+      if (!preview || preview.pages.length < 2) return;
+      preview.playing = !!playing;
+      updateSolutionPreviewFrame(preview);
+      startSolutionPreviewAnimation();
+    }
+
+    function stopSolutionPreviewAnimation() {
+      if (state.previewAnimationTimer) {
+        window.clearInterval(state.previewAnimationTimer);
+        state.previewAnimationTimer = null;
+      }
+    }
+
+    function buildStaticPlacementOverview(placementPages) {
+      if (!placementPages.length) throw new Error('No placements to summarize.');
+      const startField = placementPages[0].field;
+      if (!startField || typeof startField.at !== 'function') throw new Error('No starting field.');
+      let rowOrigins = Array.from({length:EDITOR_HEIGHT}, (_,y) => y);
+      let nextOrigin = EDITOR_HEIGHT;
+      const matrix = Array.from({length:EDITOR_HEIGHT}, (_,y) =>
+        Array.from({length:10}, (_,x) => pieceColorKey(startField.at(x,y)) || '')
+      );
+      for (const page of placementPages) {
+        const applied = applyFumenOperation(page.field, page);
+        const piece = page.operation.type;
+        for (const pos of applied.positions) {
+          const staticY = rowOrigins[pos.y];
+          while (matrix.length <= staticY) matrix.push(Array(10).fill(''));
+          matrix[staticY][pos.x] = piece;
+        }
+        const cleared = new Set(applied.clearedRows);
+        rowOrigins = rowOrigins.filter((_,y) => !cleared.has(y));
+        while (rowOrigins.length < EDITOR_HEIGHT) rowOrigins.push(nextOrigin++);
+      }
+      let rowCount = EDITOR_HEIGHT;
+      for (let y=matrix.length-1; y>=EDITOR_HEIGHT; y--) {
+        if (matrix[y].some(Boolean)) { rowCount = y + 1; break; }
+      }
+      const field = { at:(x,y) => (matrix[y] && matrix[y][x]) || '' };
+      return { field, rowCount };
+    }
+
     function renderSolutionBoard(code) {
       const wrap = document.createElement('div');
       wrap.className = 'solution-preview-wrap';
@@ -1245,21 +1668,288 @@
       try {
         const pages = window.PCFinderFumenCodec.decoder.decode(code);
         if (!pages.length) throw new Error('No pages');
-        const page = pages[pages.length - 1];
-        wrap.append(buildNativeBoard(page.field, page));
+        const placementPages = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+        const frames = placementPages.length ? placementPages : [pages[pages.length - 1]];
+
+        const animationPane = document.createElement('div');
+        animationPane.className = 'solution-animation-pane';
+        const animationCaption = document.createElement('div');
+        animationCaption.className = 'solution-preview-caption';
+        animationCaption.textContent = 'Placement steps';
+        const board = buildNativeBoard(frames[0].field, frames[0]);
+        const controls = document.createElement('div');
+        controls.className = 'solution-preview-controls';
+        const previous = document.createElement('button');
+        previous.type = 'button'; previous.className = 'btn subtle'; previous.textContent = '‹';
+        previous.title = 'Previous page'; previous.setAttribute('aria-label', 'Previous page');
+        const playButton = document.createElement('button');
+        playButton.type = 'button'; playButton.className = 'btn subtle preview-play';
+        const next = document.createElement('button');
+        next.type = 'button'; next.className = 'btn subtle'; next.textContent = '›';
+        next.title = 'Next page'; next.setAttribute('aria-label', 'Next page');
+        previous.disabled = next.disabled = playButton.disabled = frames.length < 2;
+        controls.append(previous, playButton, next);
+
         const meta = document.createElement('div');
         meta.className = 'solution-preview-meta';
-        meta.textContent = `Page ${pages.length}/${pages.length}${page.operation ? ` · ${page.operation.type} active` : ''}${page.comment ? ` · ${page.comment}` : ''}`;
-        wrap.append(meta);
+        const metaLabel = document.createElement('div');
+        const progress = document.createElement('div');
+        progress.className = 'solution-step-track';
+        const progressFill = document.createElement('div');
+        progressFill.className = 'solution-step-fill';
+        progress.append(progressFill);
+        meta.append(metaLabel, progress);
+        animationPane.append(animationCaption, board, controls, meta);
+
+        const overviewPane = document.createElement('div');
+        overviewPane.className = 'solution-overview-pane';
+        const overviewCaption = document.createElement('div');
+        overviewCaption.className = 'solution-preview-caption';
+        overviewCaption.textContent = 'PC setup';
+        overviewPane.append(overviewCaption);
+        const overview = placementPages.length
+          ? buildStaticPlacementOverview(placementPages)
+          : { field:frames[0].field, rowCount:EDITOR_HEIGHT };
+        const overviewBoard = buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 8);
+        overviewPane.append(overviewBoard);
+        wrap.append(animationPane, overviewPane);
+
+        const preview = { pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true };
+        state.solutionPreviews.push(preview);
+        previous.addEventListener('click', () => setSolutionPreviewPage(preview, preview.index - 1));
+        next.addEventListener('click', () => setSolutionPreviewPage(preview, preview.index + 1));
+        playButton.addEventListener('click', () => setSolutionPreviewPlaying(preview, !preview.playing));
+        updateSolutionPreviewFrame(preview);
       } catch (error) {
         const fallback = document.createElement('div');
         fallback.className = 'solution-preview-meta';
-        fallback.textContent = 'Could not decode this result';
+        fallback.textContent = `Could not decode this result: ${error.message || 'unknown error'}`;
         wrap.append(fallback);
       }
       return wrap;
     }
+    const FUMEN_ROTATIONS = ['spawn','right','reverse','left'];
+    const JLSTZ_KICKS = {
+      '0>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+      '1>0': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+      '1>2': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+      '2>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+      '2>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]],
+      '3>2': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+      '3>0': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+      '0>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]]
+    };
+    // TETR.IO-style SRS+ 90-degree I-piece kick offsets (y increases upward).
+    const SRS_PLUS_I_KICKS = {
+      '0>1': [[0,0],[1,0],[-2,0],[-2,-1],[1,2]],
+      '1>0': [[0,0],[-1,0],[2,0],[-1,-2],[2,1]],
+      '1>2': [[0,0],[-1,0],[2,0],[-1,2],[2,-1]],
+      '2>1': [[0,0],[-2,0],[1,0],[-2,1],[1,-2]],
+      '2>3': [[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+      '3>2': [[0,0],[1,0],[-2,0],[1,2],[-2,-1]],
+      '3>0': [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+      '0>3': [[0,0],[-1,0],[2,0],[2,-1],[-1,2]]
+    };
+
+    function fieldMatrix(field) {
+      const matrix = Array.from({length:23}, () => Array(10).fill(false));
+      for (let y=0; y<23; y++) for (let x=0; x<10; x++) matrix[y][x] = !!pieceColorKey(field.at(x,y));
+      return matrix;
+    }
+
+    function matricesEqual(a,b) {
+      if (!a || !b || a.length !== b.length) return false;
+      for (let y=0; y<a.length; y++) for (let x=0; x<a[y].length; x++) if (a[y][x] !== b[y][x]) return false;
+      return true;
+    }
+
+    function applyFumenOperation(field, page) {
+      const matrix = fieldMatrix(field);
+      const mino = page.mino();
+      const positions = mino && typeof mino.positions === 'function' ? mino.positions() : [];
+      if (!positions || positions.length !== 4) throw new Error('Fumen operation has no four-cell placement.');
+      for (const pos of positions) {
+        if (pos.x < 0 || pos.x >= 10 || pos.y < 0 || pos.y >= 23 || matrix[pos.y][pos.x]) {
+          throw new Error('Fumen placement overlaps or exceeds the analyzed field.');
+        }
+        matrix[pos.y][pos.x] = true;
+      }
+      const clearedRows = [];
+      for (let y=0; y<matrix.length; y++) if (matrix[y].every(Boolean)) clearedRows.push(y);
+      const clearedSet = new Set(clearedRows);
+      const keptRows = matrix.filter((_,y) => !clearedSet.has(y));
+      const lines = clearedRows.length;
+      // Fumen rows are indexed bottom-up (y=0 is the floor): cleared rows
+      // are removed, surviving rows fall, and empties are added at the top.
+      const after = [...keptRows, ...Array.from({length:lines}, () => Array(10).fill(false))];
+      return {
+        matrix: after,
+        lines,
+        clearedRows,
+        perfectClear: after.every(row => row.every(value => !value)),
+        positions,
+        mino
+      };
+    }
+
+    function hasSrsRotationEntry(field, operation) {
+      const target = FUMEN_ROTATIONS.indexOf(operation.rotation);
+      if (target < 0) return false;
+      // TETR.IO can recognise the rare O-spin despite O having no SRS kick
+      // table. The Fumen has no input trace, so treat a non-spawn O rotation
+      // with a valid spawn-orientation placement as the rotation candidate.
+      if (operation.type === 'O') {
+        if (operation.rotation === 'spawn') return false;
+        try { return typeof field.canFill === 'function' && field.canFill({type:'O',rotation:'spawn',x:operation.x,y:operation.y}); }
+        catch (_) { return false; }
+      }
+      const tables = operation.type === 'I' ? SRS_PLUS_I_KICKS : JLSTZ_KICKS;
+      const transitions = [
+        [(target + 3) % 4, target], // clockwise into final orientation
+        [(target + 1) % 4, target]  // counter-clockwise into final orientation
+      ];
+      for (const [from,to] of transitions) {
+        const key = `${from}>${to}`;
+        let kicks;
+        if (tables[key]) kicks = tables[key];
+        else {
+          // CCW uses the inverse offsets of the corresponding CW transition.
+          const reverseKey = `${to}>${from}`;
+          kicks = tables[reverseKey] ? tables[reverseKey].map(([x,y]) => [-x,-y]) : [];
+        }
+        for (const [dx,dy] of kicks) {
+          const candidate = {
+            type: operation.type,
+            rotation: FUMEN_ROTATIONS[from],
+            x: operation.x - dx,
+            y: operation.y - dy
+          };
+          try { if (typeof field.canFill === 'function' && field.canFill(candidate)) return true; }
+          catch (_) {}
+        }
+      }
+      return false;
+    }
+
+    function hasTSpinCorners(field, operation) {
+      const pivotX = operation.x;
+      const pivotY = operation.y;
+      let occupied = 0;
+      for (const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
+        const x = pivotX + dx, y = pivotY + dy;
+        if (x < 0 || x >= 10 || y < 0 || y >= 23 || pieceColorKey(field.at(x,y))) occupied++;
+      }
+      return occupied >= 3;
+    }
+
+    function isImmobileAfterRotation(field, positions, operation) {
+      // All-Mini+ immobility: a locked piece cannot shift one cell upward.
+      // Reject non-grounded Fumen placements rather than treating a floating
+      // operation as a spin. TETR.IO's practical line-clear test focuses on
+      // this overhang check.
+      try { if (typeof field.canLock === 'function' && !field.canLock(operation)) return false; } catch (_) { return false; }
+      return positions.some(pos => {
+        const aboveY = pos.y + 1;
+        return aboveY >= 23 || !!pieceColorKey(field.at(pos.x, aboveY));
+      });
+    }
+
+    function analyzeSolutionFumen(code) {
+      if (!editorCodecReady || !code) return { ok:false, reason:'Fumen codec or solution code unavailable.' };
+      const cached = state.filterAnalysisCache.get(code);
+      if (cached) return cached;
+      let analysis;
+      try {
+        const pages = window.PCFinderFumenCodec.decoder.decode(code);
+        const steps = [];
+        const opPages = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+        if (!opPages.length) throw new Error('No split placement pages in Fumen.');
+        for (let i=0; i<opPages.length; i++) {
+          const page = opPages[i];
+          if (page.flags?.mirror || page.flags?.rise) throw new Error('Mirror/rise Fumen operations are not supported by the filter replay.');
+          const field = page.field;
+          if (!field || typeof field.at !== 'function') throw new Error('Fumen page has no readable field.');
+          const applied = applyFumenOperation(field, page);
+          const operation = page.operation;
+          const rotationEntry = hasSrsRotationEntry(field, operation);
+          const immobile = isImmobileAfterRotation(field, applied.positions, operation);
+          const tSpinCorners = operation.type === 'T' && hasTSpinCorners(field, operation);
+          // A Fumen records the final orientation/position, not the player's
+          // complete rotation input history. Treat clear placements with
+          // strong immobility or T-corner evidence as possible spins rather
+          // than falsely rejecting valid All-Spin+ B2B paths.
+          const spin = immobile || tSpinCorners;
+          const nextPage = opPages[i+1];
+          if (nextPage) {
+            const nextField = nextPage.field;
+            if (!nextField || !matricesEqual(applied.matrix, fieldMatrix(nextField))) {
+              throw new Error('Fumen page transition could not be replay-verified.');
+            }
+          }
+          steps.push({ type:operation.type, lines:applied.lines, spin, rotationEntry, immobile, tSpinCorners, perfectClear:applied.perfectClear, rotation:operation.rotation });
+        }
+        if (!steps.length) throw new Error('No usable placement steps in Fumen.');
+        let comboStarted = false;
+        let comboPreserving = true;
+        let b2bPreserving = true;
+        const seenPieceTypes = new Set();
+        let noDuplicatePieceTypes = true;
+        for (const step of steps) {
+          if (seenPieceTypes.has(step.type)) noDuplicatePieceTypes = false;
+          seenPieceTypes.add(step.type);
+          if (step.lines > 0) {
+            comboStarted = true;
+            // In TETR.IO All-Spin+, quads and qualifying spins are difficult
+            // clears. An All Clear is explicitly B2B-positive regardless of
+            // clear type; a non-difficult ordinary clear breaks the chain.
+            if (!(step.lines >= 4 || step.spin || step.perfectClear)) b2bPreserving = false;
+          } else if (comboStarted) {
+            comboPreserving = false;
+          }
+        }
+        analysis = {
+          ok:true,
+          steps,
+          b2bPreserving,
+          comboPreserving: comboStarted && comboPreserving,
+          endsIQuad: steps[steps.length-1].type === 'I' && steps[steps.length-1].lines === 4,
+          noDuplicatePieceTypes,
+          spinAssumption:'Conservative TETR.IO All-Mini+ immobility / T-spin-corner approximation'
+        };
+      } catch (error) {
+        analysis = { ok:false, reason:error.message || 'Could not analyze this Fumen.' };
+      }
+      state.filterAnalysisCache.set(code, analysis);
+      return analysis;
+    }
+
+    function getActiveSolutionFilters() {
+      return Object.entries(state.filters).filter(([,enabled]) => enabled).map(([key]) => key);
+    }
+
+    function resultPassesFilters(result, filters) {
+      if (!filters.length) return true;
+      const code = extractFumenCode(result.href);
+      const analysis = analyzeSolutionFumen(code);
+      result.filterAnalysis = analysis;
+      if (!analysis.ok) {
+        // If B2B is the only requested property, retain an unreadable Fumen
+        // as an explicitly counted unknown rather than silently false-negative
+        // filtering a potentially valid path. Other filters still require replay.
+        return filters.length === 1 && filters[0] === 'b2b';
+      }
+      return filters.every(filter => {
+        if (filter === 'b2b') return analysis.b2bPreserving;
+        if (filter === 'combo') return analysis.comboPreserving;
+        if (filter === 'iQuad') return analysis.endsIQuad;
+        if (filter === 'noDuplicates') return analysis.noDuplicatePieceTypes;
+        return true;
+      });
+    }
+
     function renderPathResults() {
+      stopSolutionPreviewAnimation();
+      state.solutionPreviews = [];
       const data = state.parsed[state.kind];
       showResultArea();
       const grid = $('solutionGrid');
@@ -1269,6 +1959,8 @@
         $('allSolutionsLink').classList.add('hidden');
         $('resultSubheading').textContent = 'No HTML result file was found for this result type. Check the solver console.';
         $('loadMoreButton').classList.add('hidden');
+        $('filterSummary').textContent = 'No results to filter';
+        $('filterCount').textContent = String(getActiveSolutionFilters().length);
         return;
       }
       const noClear = data.sections.find(group => group.key === 'no-clear');
@@ -1286,8 +1978,33 @@
         $('allSolutionsLink').classList.remove('hidden');
       } else $('allSolutionsLink').classList.add('hidden');
 
+      const activeFilters = getActiveSolutionFilters();
+      let matched = 0;
+      let unknown = 0;
+      const filteredByGroup = new Map();
+      for (const group of data.sections) {
+        if (!activeFilters.length) {
+          filteredByGroup.set(group.key, group.results);
+          matched += group.results.length;
+          continue;
+        }
+        const filtered = [];
+        for (const result of group.results) {
+          const passes = resultPassesFilters(result, activeFilters);
+          if (result.filterAnalysis && !result.filterAnalysis.ok) unknown++;
+          if (passes) filtered.push(result);
+        }
+        filteredByGroup.set(group.key, filtered);
+        matched += filtered.length;
+      }
+      $('filterCount').textContent = String(activeFilters.length);
+      $('filterSummary').textContent = activeFilters.length
+        ? `${matched.toLocaleString()} / ${data.results.length.toLocaleString()} match${unknown ? ` · ${unknown.toLocaleString()} not analyzable` : ''}`
+        : 'All solutions';
+
       let anyMore = false;
       for (const group of data.sections) {
+        const filteredResults = filteredByGroup.get(group.key) || [];
         const category = document.createElement('section');
         category.className = 'result-category';
         const head = document.createElement('div');
@@ -1297,21 +2014,38 @@
         title.textContent = group.title;
         const count = document.createElement('span');
         count.className = 'result-category-count';
-        count.textContent = `${group.results.length.toLocaleString()} solutions`;
+        count.textContent = activeFilters.length
+          ? `${filteredResults.length.toLocaleString()} / ${group.results.length.toLocaleString()} solutions`
+          : `${group.results.length.toLocaleString()} solutions`;
         head.append(title,count);
         category.append(head);
+        if (!filteredResults.length) {
+          const empty = document.createElement('div');
+          empty.className = 'filter-empty';
+          empty.textContent = activeFilters.length ? 'No solutions in this group match the selected filters.' : 'No solutions in this group.';
+          category.append(empty);
+          grid.append(category);
+          continue;
+        }
         const cards = document.createElement('div');
         cards.className = 'result-grid';
-        const visible = group.results.slice(0,state.visibleLimit);
-        if (group.results.length > state.visibleLimit) anyMore = true;
+        const visible = filteredResults.slice(0,state.visibleLimit);
+        if (filteredResults.length > state.visibleLimit) anyMore = true;
         visible.forEach((r, i) => {
           const article = document.createElement('article');
-          article.className = 'solution-card';
+          const perfectCoverage = Number(r.probability) >= 99.999;
+          article.className = `solution-card${perfectCoverage ? ' perfect-coverage' : ''}`;
           const top = document.createElement('div');
           top.className = 'solution-top';
           const name = document.createElement('div');
           name.className = 'solution-name';
           name.textContent = r.description || `Solution ${i+1}`;
+          if (perfectCoverage) {
+            const flag = document.createElement('span');
+            flag.className = 'solution-perfect-flag';
+            flag.textContent = '100% COVERAGE';
+            name.append(document.createElement('br'), flag);
+          }
           const stats = document.createElement('div');
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
@@ -1344,6 +2078,7 @@
       }
       $('loadMoreButton').classList.toggle('hidden', !anyMore);
       $('loadMoreButton').textContent = 'Show more results';
+      startSolutionPreviewAnimation();
     }
 
     function extractPercentMetric(text) {
@@ -1359,23 +2094,38 @@
     // Queue and bag controls regenerate the pattern immediately.
     document.addEventListener('change', (event) => {
       if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #holdInCurrentBag, #historyGrid input, #allSequenceInCurrentBag, #currentBagCount, #nextBagCount')) {
+        if (syncingQuickQueue) return;
         const seq = getInputs().sequence;
         $('currentBagCount').max = String(seq.length);
         if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+        if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #historyGrid input')) syncQuickQueueFromControls();
         updatePattern();
       }
     });
+    $('queueQuickInput').addEventListener('input', applyQuickQueueInput);
+    $('clearQueueButton').addEventListener('click', clearQueueToDefaults);
     for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
     $('pathButton').addEventListener('click', () => runSolver('path'));
     $('percentButton').addEventListener('click', () => runSolver('percent'));
     $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
-    $('viewResultsButton').addEventListener('click', () => showResultArea());
+    $('viewResultsButton').addEventListener('click', () => {
+      if ($('resultsModal').classList.contains('hidden')) showResultArea();
+      else hideResultArea();
+    });
     $('abortSearchButton').addEventListener('click', abortCurrentSearch);
-    $('closeResultsButton').addEventListener('click', () => $('resultsModal').classList.add('hidden'));
-    $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) $('resultsModal').classList.add('hidden'); });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') $('resultsModal').classList.add('hidden'); });
+    $('closeResultsButton').addEventListener('click', hideResultArea);
+    $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) hideResultArea(); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { hideResultArea(); $('profileModal').classList.add('hidden'); }
+    });
     $('chooseSetupFolderButton').addEventListener('click', chooseFolder);
     $('cancelSetupButton').addEventListener('click', () => $('setupModal').classList.add('hidden'));
+    $('manualPatternToggle').addEventListener('change', () => {
+      $('manualPatternPanel').classList.toggle('hidden', !$('manualPatternToggle').checked);
+      updatePattern();
+    });
+    $('manualPatternInput').addEventListener('input', updatePattern);
+    $('manualPatternInput').addEventListener('change', updatePattern);
     $('copyPatternButton').addEventListener('click', async () => {
       if (!state.lastPattern) return;
       try { await navigator.clipboard.writeText(state.lastPattern); $('copyPatternButton').textContent = 'Copied'; setTimeout(()=> $('copyPatternButton').textContent='Copy', 1300); }
@@ -1385,6 +2135,17 @@
       const btn = event.target.closest('.tab');
       if (!btn) return;
       state.kind = btn.dataset.kind; state.visibleLimit = 12; updateTabs(); renderPathResults();
+    });
+    for (const [id,key] of [['filterB2B','b2b'],['filterCombo','combo'],['filterIQuad','iQuad'],['filterNoDuplicates','noDuplicates']]) {
+      $(id).addEventListener('change', () => {
+        state.filters[key] = $(id).checked;
+        state.visibleLimit = 12;
+        renderPathResults();
+      });
+    }
+    document.addEventListener('click', event => {
+      const menu = $('filterMenu');
+      if (menu && menu.open && !menu.contains(event.target)) menu.open = false;
     });
     $('loadMoreButton').addEventListener('click', () => { state.visibleLimit += 12; renderPathResults(); });
     $('openOutputButton').addEventListener('click', async () => {
@@ -1404,7 +2165,10 @@
     $('nextBagCount').addEventListener('input', updatePattern);
     $('currentBagCount').value = '5';
     $('boundaryControl').classList.add('hidden');
+    setEditorPaint('X', false);
+    syncQuickQueueFromControls();
     updatePattern();
+    loadBoardProfiles();
     refreshConfig();
   </script>
 </body>

@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -38,10 +39,11 @@ public class PcfinderServer {
     private static final int PORT = 8765;
     private static final String PIECES = "IOTSZLJ";
     private static final Pattern FUMEN_PATTERN = Pattern.compile("^v115@[A-Za-z0-9+/?=._-]+$");
-    private static final Pattern PATTERN_PATTERN = Pattern.compile("^[TIJLSZO\\[\\]\\^\\*!,p0-9\\s]+$");
+    private static final Pattern PATTERN_PATTERN = Pattern.compile("^[\\x20-\\x7E\\r\\n\\t]+$");
 
     private final Path appDir;
     private final Path configFile;
+    private final Path profilesFile;
     private final Map<String, RunInfo> runs = new ConcurrentHashMap<String, RunInfo>();
     private final Map<String, ActiveRun> activeRuns = new ConcurrentHashMap<String, ActiveRun>();
     private final Map<String, Boolean> cancelRequests = new ConcurrentHashMap<String, Boolean>();
@@ -50,6 +52,7 @@ public class PcfinderServer {
     private PcfinderServer(Path appDir) {
         this.appDir = appDir;
         this.configFile = appDir.resolve("pcfinder.properties");
+        this.profilesFile = appDir.resolve("board-profiles.json");
         this.install = loadInstall();
         if (this.install == null) {
             Install bundled = findBundledInstall(appDir);
@@ -101,6 +104,14 @@ public class PcfinderServer {
                 sendJson(exchange, 200, result);
                 return;
             }
+            if ("GET".equals(method) && "/api/profiles".equals(path)) {
+                handleProfilesGet(exchange);
+                return;
+            }
+            if ("POST".equals(method) && "/api/profiles".equals(path)) {
+                handleProfilesSave(exchange);
+                return;
+            }
             if ("POST".equals(method) && "/api/setup".equals(path)) {
                 handleSetup(exchange);
                 return;
@@ -128,6 +139,50 @@ public class PcfinderServer {
             result.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
             sendJson(exchange, 500, result);
         }
+    }
+
+    private void handleProfilesGet(HttpExchange exchange) throws IOException {
+        if (!Files.isRegularFile(profilesFile)) {
+            sendText(exchange, 200, "{\"profiles\":[]}", "application/json; charset=utf-8");
+            return;
+        }
+        byte[] bytes = Files.readAllBytes(profilesFile);
+        if (bytes.length > 1024 * 1024) {
+            sendText(exchange, 500, "{\"error\":\"Board profiles file exceeds 1 MB.\"}", "application/json; charset=utf-8");
+            return;
+        }
+        sendBytes(exchange, 200, bytes, "application/json; charset=utf-8");
+    }
+
+    private void handleProfilesSave(HttpExchange exchange) throws IOException {
+        byte[] bytes;
+        try (InputStream in = exchange.getRequestBody(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                out.write(buffer, 0, n);
+                if (out.size() > 1024 * 1024) {
+                    sendJson(exchange, 413, mapOf("error", "Board profiles are limited to 1 MB."));
+                    return;
+                }
+            }
+            bytes = out.toByteArray();
+        }
+        String json = new String(bytes, StandardCharsets.UTF_8).trim();
+        // The UI serializes this file from a validated JSON object. Keep the
+        // bridge dependency-free while enforcing a bounded JSON-shaped payload.
+        if (!json.startsWith("{") || !json.endsWith("}") || !json.contains("\"profiles\"")) {
+            sendJson(exchange, 400, mapOf("error", "Invalid board-profiles JSON."));
+            return;
+        }
+        Path temp = profilesFile.resolveSibling(profilesFile.getFileName().toString() + ".tmp");
+        Files.write(temp, bytes);
+        try {
+            Files.move(temp, profilesFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            Files.move(temp, profilesFile, StandardCopyOption.REPLACE_EXISTING);
+        }
+        sendJson(exchange, 200, mapOf("saved", true));
     }
 
     private void handleSetup(HttpExchange exchange) throws Exception {
@@ -266,14 +321,16 @@ public class PcfinderServer {
         String tetfu = form.getOrDefault("tetfu", "").trim();
         String pattern = form.getOrDefault("pattern", "").trim();
         int clearLines = parseInt(form.get("clearLines"), 5);
+        int page = parseInt(form.get("page"), 1);
         int threads = parseInt(form.get("threads"), 8);
         int treeDepth = parseInt(form.get("treeDepth"), 5);
         String hold = "avoid".equals(form.get("hold")) ? "avoid" : "use";
         String drop = "hard".equals(form.get("drop")) ? "hard" : "soft";
         if (!"path".equals(mode) && !"percent".equals(mode)) throw new IllegalArgumentException("Mode must be path or percent.");
         if (!FUMEN_PATTERN.matcher(tetfu).matches()) throw new IllegalArgumentException("Fumen code must be v115@…");
-        if (!PATTERN_PATTERN.matcher(pattern).matches() || pattern.length() == 0) throw new IllegalArgumentException("Generated piece pattern contains unsupported characters.");
+        if (!PATTERN_PATTERN.matcher(pattern).matches() || pattern.length() == 0) throw new IllegalArgumentException("Pattern text must contain printable ASCII characters.");
         if (clearLines < 1 || clearLines > 20) throw new IllegalArgumentException("Clear lines must be between 1 and 20.");
+        if (page < 1 || page > 10000) throw new IllegalArgumentException("Fumen page must be between 1 and 10000.");
         if (threads < 1 || threads > 64) throw new IllegalArgumentException("Threads must be between 1 and 64.");
         if (treeDepth < 1 || treeDepth > 20) throw new IllegalArgumentException("Tree depth must be between 1 and 20.");
 
@@ -293,6 +350,7 @@ public class PcfinderServer {
 
         List<String> args = new ArrayList<String>();
         args.add(mode);
+        args.add("--page"); args.add(String.valueOf(page));
         args.add("--field-path"); args.add(fieldRel);
         args.add("--clear-line"); args.add(String.valueOf(clearLines));
         args.add("--patterns-path"); args.add(patternRel);
@@ -302,6 +360,9 @@ public class PcfinderServer {
         if ("path".equals(mode)) {
             args.add("--output-base"); args.add(outputRel);
             args.add("--format"); args.add("link");
+            // Emit one placement per Fumen page so PC Finder can replay the
+            // clear sequence and evaluate combo/B2B constraints afterward.
+            args.add("--split"); args.add("yes");
             args.add("--max-layer"); args.add("2");
         } else {
             args.add("--tree-depth"); args.add(String.valueOf(treeDepth));
