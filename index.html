@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PC Finder — Solution Finder</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1017;
+      --panel: #121a24;
+      --panel-2: #172230;
+      --panel-3: #0f1721;
+      --border: #263548;
+      --text: #e7eef6;
+      --muted: #93a4b7;
+      --faint: #65788f;
+      --accent: #65d6c4;
+      --accent-strong: #28bba6;
+      --warning: #f2c477;
+      --danger: #ff8a8a;
+      --shadow: 0 18px 45px rgba(0,0,0,.24);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: radial-gradient(circle at 10% 0%, #132333 0, var(--bg) 40%); color: var(--text); }
+    button, input, textarea, select { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 15px 24px; border-bottom: 1px solid rgba(74,101,129,.28); background: rgba(10,16,24,.88); backdrop-filter: blur(18px); }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(145deg, #183c49, #132a38); border: 1px solid #2a6570; color: var(--accent); font-weight: 800; letter-spacing: -.08em; }
+    .brand-title { font-size: 15px; line-height: 1.15; font-weight: 750; letter-spacing: .02em; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .connection { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #68798b; box-shadow: 0 0 0 3px rgba(104,121,139,.13); }
+    .dot.ok { background: var(--accent); box-shadow: 0 0 0 3px rgba(101,214,196,.13); }
+    .dot.bad { background: var(--danger); box-shadow: 0 0 0 3px rgba(255,138,138,.12); }
+    .app { max-width: 1600px; margin: 0 auto; padding: 22px; }
+    .layout { display: block; }
+    .controls-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+    .card { background: linear-gradient(180deg, rgba(20,30,43,.96), rgba(16,25,36,.97)); border: 1px solid var(--border); border-radius: 15px; box-shadow: var(--shadow); overflow: hidden; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 17px 12px; border-bottom: 1px solid rgba(57,77,99,.45); }
+    .eyebrow { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .card-title { margin: 4px 0 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+    .card-body { padding: 16px 17px 17px; }
+    .section-label { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; color: #d4dfeb; font-size: 12px; font-weight: 700; }
+    .help { color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .muted { color: var(--muted); }
+    .small { font-size: 11px; }
+    .field { width: 100%; background: #0c141e; color: var(--text); border: 1px solid #304157; border-radius: 9px; padding: 10px 11px; outline: none; transition: border-color .15s, box-shadow .15s; }
+    .field:focus { border-color: #4bbba9; box-shadow: 0 0 0 3px rgba(75,187,169,.13); }
+    textarea.field { min-height: 78px; resize: vertical; line-height: 1.45; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+    select.field { padding-right: 24px; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .row > * { min-width: 0; }
+    .grow { flex: 1; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #34475c; background: #1a2939; color: #dce8f4; padding: 9px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; transition: transform .12s, border-color .12s, background .12s; }
+    .btn:hover { background: #22374b; border-color: #52718f; }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { background: linear-gradient(180deg, #35bca9, #218f87); border-color: #45c9b6; color: #061a1b; }
+    .btn.primary:hover { background: linear-gradient(180deg, #4bd0bc, #2aa69a); }
+    .btn.subtle { background: transparent; border-color: #2d4055; color: var(--muted); }
+    .btn.danger { color: #ffc1c1; border-color: #633f49; background: #2a1c26; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn.block { width: 100%; }
+    .input-line { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+    .divider { height: 1px; background: rgba(57,77,99,.42); margin: 15px 0; }
+    .piece-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 7px; }
+    .piece-slot { min-width: 0; }
+    .piece-slot label { display: block; margin: 0 0 5px; font-size: 10px; color: var(--muted); }
+    .piece-select { width: 100%; height: 42px; text-align: center; text-align-last: center; font-size: 15px; font-weight: 800; padding: 4px; }
+    .piece-select option { background: #0c141e; }
+    .piece-native { position:absolute!important; width:1px!important; height:1px!important; padding:0!important; margin:-1px!important; overflow:hidden!important; clip:rect(0,0,0,0)!important; white-space:nowrap!important; border:0!important; }
+    .piece-picker { position:relative; width:100%; min-width:0; }
+    .piece-picker-trigger { position:relative; display:flex; align-items:center; justify-content:center; gap:4px; width:100%; min-width:0; height:42px; padding:4px 15px 4px 4px; overflow:hidden; border:1px solid #304157; border-radius:9px; background:#0c141e; color:var(--text); cursor:pointer; }
+    .piece-picker-trigger:hover,.piece-picker.open .piece-picker-trigger { border-color:#4bbba9; }
+    .piece-picker-trigger .piece-name { min-width:0; font-size:10px; font-weight:750; }
+    .piece-picker-trigger .piece-placeholder { color:var(--muted); font-size:11px; white-space:nowrap; }
+    .piece-picker-trigger .chevron { position:absolute; right:4px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:8px; line-height:1; }
+    .piece-menu { position:fixed; z-index:10000; width:216px; max-width:calc(100vw - 24px); padding:6px; border:1px solid #3a5068; border-radius:10px; background:#101a26; box-shadow:0 14px 30px rgba(0,0,0,.48); }
+    .piece-menu[hidden] { display:none!important; }
+    .piece-menu:not([hidden]) { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+    .piece-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; width:100%; min-width:0; height:48px; min-height:0; padding:3px 1px; overflow:hidden; border:1px solid transparent; border-radius:7px; background:transparent; color:#cbd8e5; cursor:pointer; }
+    .piece-option:hover { background:#1b2c3d; border-color:#3a536b; }
+    .piece-option[aria-pressed="true"] { background:#1b3a43; border-color:var(--accent); color:#dffbf5; }
+    .piece-option span { font-size:10px; font-weight:750; line-height:1; }
+    .piece-icon { display:block; width:27px; height:21px; max-width:100%; flex:0 1 auto; overflow:visible; }
+    .piece-icon.large { width:27px; height:21px; }
+    .piece-picker-trigger .piece-icon.large { width:25px; height:19px; }
+    .piece-I { color:#65d9e9; } .piece-O { color:#f3d56e; } .piece-T { color:#d38bf1; } .piece-S { color:#77d59a; } .piece-Z { color:#ed8383; } .piece-L { color:#f2a66e; } .piece-J { color:#83a9f0; }
+    .piece-chip .piece-icon { width:22px; height:17px; }
+    .piece-chip { gap:4px; padding:0 6px; }
+    .optional-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checkline { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .checkline input { margin: 2px 0 0; accent-color: var(--accent-strong); }
+    .inline-control { display: flex; align-items: center; gap: 9px; }
+    .inline-control label { color: var(--muted); font-size: 11px; }
+    .inline-control input[type=number] { width: 68px; }
+    .history-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .piece-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 33px; height: 31px; border: 1px solid #34475c; border-radius: 8px; background: #101a26; color: #c4d2e1; font-size: 12px; font-weight: 800; cursor: pointer; user-select: none; }
+    .piece-chip input { position: absolute; opacity: 0; pointer-events: none; }
+    .piece-chip:has(input:checked) { border-color: var(--accent); color: #061c1c; background: var(--accent); }
+    .pattern-box { padding: 10px 11px; border: 1px solid #2b5360; border-radius: 9px; background: #0b1a22; color: #9be7d8; font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; min-height: 43px; }
+    .pattern-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 7px; }
+    .warning { color: var(--warning); }
+    .error { color: var(--danger); }
+    .notice { padding: 9px 10px; border: 1px solid rgba(242,196,119,.23); border-radius: 9px; background: rgba(94,67,28,.16); color: #d8bd8e; font-size: 11px; line-height: 1.5; }
+    .notice.error { border-color: rgba(255,138,138,.25); background: rgba(90,35,43,.15); color: #ffc0c0; }
+    details { border-top: 1px solid rgba(57,77,99,.35); margin-top: 14px; padding-top: 12px; }
+    details summary { color: #cbd8e5; font-size: 11px; font-weight: 700; cursor: pointer; list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+    details summary:after { content: "＋"; float: right; color: var(--muted); }
+    details[open] summary:after { content: "−"; }
+    .native-editor { display: flex; align-items: flex-start; gap: 14px; margin-top: 12px; }
+    .editor-board-wrap { padding: 7px; border: 1px solid #34475c; border-radius: 9px; background: #09121b; }
+    .editor-board { display: grid; grid-template-columns: repeat(10, 13px); grid-template-rows: repeat(23, 13px); gap: 1px; touch-action: none; user-select: none; }
+    .editor-cell { display:block; appearance:none; -webkit-appearance:none; width:13px; height:13px; min-width:13px; min-height:13px; margin:0; padding:0; border:1px solid #263747; border-radius:1px; background:#111b26; cursor:crosshair; pointer-events:auto; touch-action:none; user-select:none; }
+    .editor-cell.filled { border-color: rgba(0,0,0,.25); }
+    .editor-cell.active-mino { outline:1px solid #f4f7fa; outline-offset:-2px; }
+    .editor-cell:focus-visible { outline:2px solid var(--accent); outline-offset:1px; z-index:1; }
+    .editor-side { min-width: 0; flex: 1; }
+    .editor-palette { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
+    .editor-color { height: 31px; min-width: 0; padding: 3px; border: 1px solid #34475c; border-radius: 7px; background: #101a26; color: var(--text); font-size: 10px; font-weight: 750; }
+    .editor-color[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .editor-color[data-piece="I"] { color:#65d9e9; } .editor-color[data-piece="O"] { color:#f3d56e; } .editor-color[data-piece="T"] { color:#d38bf1; } .editor-color[data-piece="S"] { color:#77d59a; } .editor-color[data-piece="Z"] { color:#ed8383; } .editor-color[data-piece="L"] { color:#f2a66e; } .editor-color[data-piece="J"] { color:#83a9f0; } .editor-color[data-piece="X"] { color:#aab5c2; }
+    .editor-tools { display:flex; align-items:center; gap:6px; margin-top:10px; flex-wrap:wrap; }
+    .editor-status { margin-top:8px; min-height:16px; color:var(--muted); font-size:10px; line-height:1.4; }
+    .editor-status.error { color:var(--danger); }
+    .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .run-actions .btn { min-height: 43px; }
+    .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    .result-title { font-size: 17px; margin: 0; font-weight: 750; letter-spacing: -.02em; }
+    .status-line { color: var(--muted); font-size: 11px; margin-top: 5px; }
+    .tab-row { display: flex; gap: 5px; background: #0b131d; border: 1px solid #27374a; padding: 4px; border-radius: 10px; }
+    .tab { border: 0; background: transparent; color: var(--muted); padding: 7px 11px; border-radius: 7px; font-size: 11px; font-weight: 750; }
+    .tab.active { background: #203747; color: #a4eddf; }
+    .result-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .metric { border: 1px solid #293d51; background: #101a26; border-radius: 9px; padding: 8px 10px; min-width: 100px; }
+    .metric-value { font-size: 17px; font-weight: 800; color: #e3edf6; }
+    .metric-label { margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .result-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0; }
+    .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; }
+    .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; }
+    .solution-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 11px; }
+    .solution-name { color: #dce7f2; font-size: 11px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
+    .solution-stats { color: var(--accent); font-size: 10px; white-space: nowrap; text-align: right; line-height: 1.5; }
+    .solution-preview-wrap { display:flex; align-items:center; justify-content:center; min-height:150px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
+    .solution-board { display:grid; grid-template-columns:repeat(10,11px); grid-template-rows:repeat(23,11px); gap:1px; padding:5px; border:1px solid #2b3c50; border-radius:5px; background:#09121b; }
+    .solution-cell { width:11px; height:11px; border:1px solid #263747; background:#111b26; }
+    .solution-cell.filled { border-color:rgba(0,0,0,.25); }
+    .solution-cell.active-mino { outline:1px solid #f4f7fa; outline-offset:-2px; }
+    .solution-preview-meta { margin-left:12px; color:var(--muted); font-size:10px; line-height:1.5; }
+    .solution-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-top: 1px solid #253647; color: var(--muted); font-size: 10px; }
+    .solution-foot a, .all-link { color: #8edfd1; text-decoration: none; }
+    .solution-foot a:hover, .all-link:hover { text-decoration: underline; }
+    .console { max-height: 260px; overflow: auto; padding: 11px; border: 1px solid #293b50; background: #09111a; border-radius: 9px; color: #b6c7d8; white-space: pre-wrap; overflow-wrap: anywhere; font: 10px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .load-more { margin-top: 12px; }
+    .hidden { display: none !important; }
+    .spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(3,28,29,.3); border-top-color: #052326; border-radius: 50%; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; overflow-y:auto; padding:20px; background:rgba(3,8,13,.76); backdrop-filter:blur(8px); }
+    .modal { width:min(460px,100%); background:#131f2d; border:1px solid #395069; border-radius:16px; box-shadow:0 28px 80px rgba(0,0,0,.5); padding:22px; }
+    .results-modal { width:min(1120px,100%); max-height:calc(100vh - 40px); overflow:auto; }
+    .results-modal > .card-head { position:sticky; top:0; z-index:2; background:#141e2b; }
+    .results-modal > .card-body { overflow:visible; }
+    .modal h2 { font-size: 18px; margin: 0 0 8px; }
+    .modal p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 16px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .footer { color: #70849a; font-size: 10px; padding: 14px 3px 3px; text-align: center; }
+    @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
+    @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-board { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(23, 12px); } .editor-cell { width:12px;height:12px; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">PC</div>
+      <div class="brand-title">PC Finder</div>
+    </div>
+    <div class="top-actions">
+      <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
+      <button class="btn subtle" id="viewResultsButton" disabled>View results</button>
+      <button class="btn subtle" id="setupButton">Choose folder</button>
+    </div>
+  </header>
+
+  <main class="app">
+    <div class="layout">
+      <section class="controls-grid">
+        <div class="card">
+          <div class="card-head">
+            <div><div class="eyebrow">01 / Board</div><h2 class="card-title">Starting field</h2></div>
+            <button class="btn subtle" id="clearFumenButton">Clear</button>
+          </div>
+          <div class="card-body">
+            <div class="section-label"><label for="fumenInput" title="Paste a v115 Fumen code or URL. The grid editor below updates this code as you paint.">Fumen code</label><span class="muted small">v115</span></div>
+            <textarea class="field" id="fumenInput" spellcheck="false" placeholder="Paste a v115 Fumen code or a Fumen URL…">v115@9gB8HeC8EeF8BeH8CeC8JeAgH</textarea>
+            <div class="native-editor" id="nativeEditor">
+              <div class="editor-board-wrap"><div class="editor-board" id="editorBoard" aria-label="Fumen field editor"></div></div>
+              <div class="editor-side">
+                <div class="section-label"><span>Paint</span><select class="field" id="editorPage" style="width:82px;padding:6px" title="Fumen page"></select></div>
+                <div class="editor-palette" id="editorPalette">
+                  <button type="button" class="editor-color" data-piece="I">I</button>
+                  <button type="button" class="editor-color" data-piece="O">O</button>
+                  <button type="button" class="editor-color" data-piece="T">T</button>
+                  <button type="button" class="editor-color" data-piece="S">S</button>
+                  <button type="button" class="editor-color" data-piece="Z">Z</button>
+                  <button type="button" class="editor-color" data-piece="L">L</button>
+                  <button type="button" class="editor-color" data-piece="J">J</button>
+                  <button type="button" class="editor-color" data-piece="X">Gray</button>
+                  <button type="button" class="editor-color" data-piece="_">Erase</button>
+                </div>
+                <div class="editor-tools"><button type="button" class="btn subtle" id="loadEditorButton">Load code</button><button type="button" class="btn subtle" id="clearEditorButton">Clear field</button></div>
+                <div class="editor-status" id="editorStatus">Loading Fumen codec…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><div class="eyebrow">02 / Queue</div><h2 class="card-title">Known pieces and 7-bag</h2></div>
+            <span class="muted small">In draw order</span>
+          </div>
+          <div class="card-body">
+            <div class="section-label"><span title="Enter up to five visible queue pieces in draw order. Leave all blank to search unknown 7-bag sequences.">Visible sequence</span><span class="muted small">1–5</span></div>
+            <div class="piece-grid" id="queueGrid"></div>
+            <details id="extraPiecesDetails" open>
+              <summary title="Optional active piece and initial hold slot.">Current piece and hold</summary>
+              <div class="optional-grid" style="margin-top:11px">
+                <div class="piece-slot"><label for="currentPiece" title="The piece currently falling, before the visible queue.">Current piece</label><select id="currentPiece" class="field piece-select"></select></div>
+                <div class="piece-slot"><label for="holdPiece" title="The piece already in the hold slot when solving begins.">Hold piece</label><select id="holdPiece" class="field piece-select"></select></div>
+              </div>
+              <div style="margin-top:10px">
+                <label class="checkline"><input type="checkbox" id="holdInCurrentBag" checked><span title="Uncheck if the held piece came from an earlier 7-bag.">Count held piece in current bag</span></label>
+              </div>
+            </details>
+
+            <div class="divider"></div>
+            <div class="section-label"><span title="Mark pieces already drawn from the current 7-bag before the visible sequence.">Current bag history</span><span class="muted small">Optional</span></div>
+            <div class="history-grid" id="historyGrid"></div>
+
+            <div class="divider"></div>
+            <div class="section-label"><span>Bag boundary</span></div>
+            <label class="checkline" style="margin-bottom:9px"><input type="checkbox" id="allSequenceInCurrentBag" checked><span>Sequence stays in current bag</span></label>
+            <div id="boundaryControl" class="row hidden" style="margin-bottom:11px">
+              <label class="small muted" for="currentBagCount">Pieces in current bag</label>
+              <input class="field" type="number" id="currentBagCount" min="0" max="6" value="5" style="width:76px">
+            </div>
+            <div class="row" style="margin-top:8px; gap:12px; flex-wrap:wrap">
+              <div class="inline-control"><label for="nextBagCount" title="How many pieces to include from the next 7-bag.">Next-bag pieces</label><input class="field" id="nextBagCount" type="number" min="0" max="7" value="3"></div>
+            </div>
+
+            <div style="margin-top:15px">
+              <div class="section-label"><span>Generated pattern</span><button class="btn subtle" id="copyPatternButton">Copy</button></div>
+              <div class="pattern-box" id="patternPreview">*p7, *p3</div>
+              <div class="pattern-meta"><span class="help" id="patternMeta"></span><span class="small muted" id="patternPieces"></span></div>
+              <div id="patternError" class="notice error hidden" style="margin-top:9px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
+          <div class="card-body">
+            <div class="optional-grid">
+              <div class="piece-slot"><label for="clearLines" title="Number of lines the solver must clear.">Clear lines</label><input class="field" id="clearLines" type="number" min="1" max="20" value="5"></div>
+              <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
+            </div>
+            <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
+              <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
+              <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
+            </div>
+            <details>
+              <summary>Probability settings</summary>
+              <div class="row" style="margin-top:11px;gap:12px">
+                <div class="inline-control"><label for="treeDepth" title="Search depth used by the probability command.">Tree depth</label><input class="field" id="treeDepth" type="number" min="1" max="20" value="5"></div>
+              </div>
+            </details>
+            <div class="run-actions" style="margin-top:15px">
+              <button class="btn primary" id="pathButton"><span>Find solutions</span></button>
+              <button class="btn" id="percentButton">Calculate probability</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="modal-backdrop hidden" id="resultsModal" role="presentation">
+        <section class="results-modal card" role="dialog" aria-modal="true" aria-labelledby="resultHeading">
+          <div class="card-head">
+            <div><div class="eyebrow">Results</div><h2 class="card-title" id="resultHeading">Path results</h2><div class="status-line" id="resultStatus"></div></div>
+            <div class="row"><button id="openOutputButton" class="btn subtle" disabled>Open output folder</button><button id="closeResultsButton" class="btn subtle" aria-label="Close results">Close</button></div>
+          </div>
+          <div class="card-body" id="resultsBody">
+            <div id="resultsContent">
+              <div class="result-head">
+                <div class="tab-row" id="resultTabs"><button class="tab active" data-kind="minimal">Minimal</button><button class="tab" data-kind="unique">Unique</button></div>
+              </div>
+              <div class="result-summary" id="resultMetrics"></div>
+              <div class="result-tools"><span class="help" id="resultSubheading"></span><a class="all-link" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
+              <div class="result-grid" id="solutionGrid"></div>
+              <button class="btn block subtle load-more hidden" id="loadMoreButton">Show more solutions</button>
+              <details style="margin-top:16px"><summary>Solver console output</summary><pre class="console" id="consoleOutput"></pre></details>
+              <details style="margin-top:12px"><summary>Pattern and run details</summary><div class="pattern-box" id="resultPattern" style="margin-top:10px"></div><pre class="console" id="runDetails" style="margin-top:9px"></pre></details>
+            </div>
+            <div class="card" id="percentCard" style="display:none;margin-top:12px"><div class="card-head"><div><div class="eyebrow">Probability</div><h2 class="card-title">Percent command output</h2></div></div><div class="card-body"><pre id="percentOutput" class="console"></pre></div></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop hidden" id="setupModal">
+    <div class="modal">
+      <div class="eyebrow">First-time setup</div>
+      <h2>Locate Solution Finder</h2>
+      <p>Select the extracted Solution Finder folder containing <code>sfinder.bat</code>. The <code>starter</code> subfolder contains helper scripts, not the main launcher.</p>
+      <div class="notice" id="setupMessage"></div>
+      <div class="modal-actions"><button class="btn subtle" id="cancelSetupButton">Close</button><button class="btn primary" id="chooseSetupFolderButton">Browse for folder</button></div>
+    </div>
+  </div>
+
+  <script type="module">
+    try {
+      const codec = await import('https://esm.sh/tetris-fumen@1.1.3?bundle');
+      window.PCFinderFumenCodec = codec;
+      window.dispatchEvent(new Event('pcfinder-fumen-codec-ready'));
+    } catch (error) {
+      window.PCFinderFumenCodecError = error;
+      window.dispatchEvent(new Event('pcfinder-fumen-codec-error'));
+    }
+  </script>
+  <script>
+    'use strict';
+    const PIECES = ['I','O','T','S','Z','L','J'];
+    const $ = (id) => document.getElementById(id);
+    const state = {
+      configured: false,
+      latestRunId: null,
+      latestOutputFolder: null,
+      kind: 'minimal',
+      parsed: { minimal: null, unique: null },
+      visibleLimit: 12,
+      busy: false,
+      hasResults: false,
+      lastPattern: '',
+      lastCommand: ''
+    };
+
+    const PIECE_CELLS = {
+      I:[[0,1],[1,1],[2,1],[3,1]], O:[[1,0],[2,0],[1,1],[2,1]],
+      T:[[0,0],[1,0],[2,0],[1,1]], S:[[1,0],[2,0],[0,1],[1,1]],
+      Z:[[0,0],[1,0],[1,1],[2,1]], L:[[2,0],[0,1],[1,1],[2,1]],
+      J:[[0,0],[0,1],[1,1],[2,1]]
+    };
+    const PIECE_COLORS = {I:'#65d9e9',O:'#f3d56e',T:'#d38bf1',S:'#77d59a',Z:'#ed8383',L:'#f2a66e',J:'#83a9f0'};
+    function pieceSvg(piece, large=false) {
+      if (!piece) return '';
+      const cells = PIECE_CELLS[piece];
+      const maxX = Math.max(...cells.map(c=>c[0])) + 1;
+      const maxY = Math.max(...cells.map(c=>c[1])) + 1;
+      const unit = 10, gap = 1;
+      const rects = cells.map(([x,y]) => `<rect x="${x*(unit+gap)}" y="${y*(unit+gap)}" width="${unit}" height="${unit}" rx="1.3" fill="${PIECE_COLORS[piece]}" stroke="rgba(0,0,0,.22)" stroke-width=".7"/>`).join('');
+      return `<svg class="piece-icon${large?' large':''} piece-${piece}" viewBox="0 0 ${maxX*(unit+gap)-gap} ${maxY*(unit+gap)-gap}" role="img" aria-label="${piece} piece">${rects}</svg>`;
+    }
+    let piecePickerCounter = 0;
+    function closePiecePickers() {
+      document.querySelectorAll('.piece-picker.open').forEach(picker => {
+        picker.classList.remove('open');
+        picker.querySelector('.piece-picker-trigger')?.setAttribute('aria-expanded','false');
+        const menu = document.getElementById(picker.dataset.menuId || '');
+        if (menu) menu.hidden = true;
+      });
+    }
+    function enhancePieceSelect(select) {
+      if (select.dataset.enhanced) return;
+      select.dataset.enhanced = '1';
+      select.classList.add('piece-native');
+      const picker = document.createElement('div'); picker.className = 'piece-picker';
+      const menuId = `piece-menu-${++piecePickerCounter}`;
+      picker.dataset.menuId = menuId;
+      const trigger = document.createElement('button'); trigger.type='button'; trigger.className='piece-picker-trigger';
+      trigger.setAttribute('aria-haspopup','listbox'); trigger.setAttribute('aria-expanded','false'); trigger.setAttribute('aria-controls',menuId);
+      const menu = document.createElement('div'); menu.id=menuId; menu.className='piece-menu'; menu.hidden=true; menu.setAttribute('role','listbox');
+      const blank = document.createElement('button'); blank.type='button'; blank.className='piece-option'; blank.innerHTML='<span class="piece-placeholder">—</span><span>None</span>'; blank.addEventListener('click',()=>choose(''));
+      menu.append(blank);
+      for (const piece of PIECES) {
+        const option=document.createElement('button'); option.type='button'; option.className='piece-option'; option.dataset.piece=piece; option.setAttribute('role','option');
+        option.innerHTML=pieceSvg(piece,true)+`<span>${piece}</span>`;
+        option.addEventListener('click',()=>choose(piece)); menu.append(option);
+      }
+      function placeMenu() {
+        const rect = trigger.getBoundingClientRect();
+        const width = Math.min(216, Math.max(188, window.innerWidth - 24));
+        menu.style.width = `${width}px`;
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+        menu.style.left = `${left}px`;
+        const estimatedHeight = menu.offsetHeight || 118;
+        let top = rect.bottom + 5;
+        if (top + estimatedHeight > window.innerHeight - 10) top = Math.max(10, rect.top - estimatedHeight - 5);
+        menu.style.top = `${top}px`;
+      }
+      function update() {
+        const value=select.value;
+        trigger.innerHTML=value ? `${pieceSvg(value,true)}<span class="piece-name">${value}</span><span class="chevron">▼</span>` : '<span class="piece-placeholder">Choose</span><span class="chevron">▼</span>';
+        for (const option of menu.querySelectorAll('[data-piece]')) option.setAttribute('aria-pressed',String(option.dataset.piece===value));
+      }
+      function close() { picker.classList.remove('open'); trigger.setAttribute('aria-expanded','false'); menu.hidden=true; }
+      function choose(value) { select.value=value; select.dispatchEvent(new Event('change',{bubbles:true})); update(); close(); trigger.focus(); }
+      trigger.addEventListener('click',()=>{
+        const open = !picker.classList.contains('open');
+        closePiecePickers();
+        if (open) { picker.classList.add('open'); trigger.setAttribute('aria-expanded','true'); menu.hidden=false; placeMenu(); }
+      });
+      select.addEventListener('change',update);
+      const parent=select.parentNode; parent.insertBefore(picker,select); picker.append(select,trigger); document.body.append(menu); update();
+      picker._placeMenu = placeMenu;
+    }
+    document.addEventListener('click',e=>{ if(!e.target.closest('.piece-picker') && !e.target.closest('.piece-menu')) closePiecePickers(); });
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePiecePickers(); });
+    window.addEventListener('resize',()=>document.querySelector('.piece-picker.open')?._placeMenu?.());
+    window.addEventListener('scroll',()=>document.querySelector('.piece-picker.open')?._placeMenu?.(),true);
+
+    function makePieceSelect(id, label) {
+      const wrap = document.createElement('div'); wrap.className = 'piece-slot';
+      const lab = document.createElement('label'); lab.htmlFor = id; lab.textContent = label;
+      const select = document.createElement('select'); select.id = id; select.className = 'field piece-select';
+      select.innerHTML = '<option value="">—</option>' + PIECES.map(p => `<option value="${p}">${p}</option>`).join('');
+      wrap.append(lab, select); enhancePieceSelect(select); return wrap;
+    }
+
+    for (let i=1; i<=5; i++) $('queueGrid').append(makePieceSelect(`queue${i}`, `${i}`));
+    for (const id of ['currentPiece','holdPiece']) {
+      const select = $(id); select.innerHTML = '<option value="">—</option>' + PIECES.map(p => `<option value="${p}">${p}</option>`).join('');
+      enhancePieceSelect(select);
+    }
+    for (const piece of PIECES) {
+      const label = document.createElement('label'); label.className = 'piece-chip'; label.title = `${piece} piece`;
+      label.innerHTML = `<input type="checkbox" value="${piece}">${pieceSvg(piece)}<span>${piece}</span>`;
+      $('historyGrid').append(label);
+    }
+
+    function getInputs() {
+      const queueSlots = [];
+      for (let i=1; i<=5; i++) queueSlots.push($(`queue${i}`).value);
+      const queue = queueSlots.filter(Boolean);
+      const current = $('currentPiece').value;
+      const hold = $('holdPiece').value;
+      const sequence = [...(current ? [current] : []), ...queue];
+      const history = [...$('historyGrid').querySelectorAll('input:checked')].map(x => x.value);
+      const sameBag = $('allSequenceInCurrentBag').checked;
+      const maxBoundary = sequence.length;
+      const boundaryInput = Math.max(0, Math.min(maxBoundary, Number($('currentBagCount').value || 0)));
+      const boundary = sameBag ? maxBoundary : boundaryInput;
+      const nextTarget = Math.max(0, Math.min(7, Number($('nextBagCount').value || 0)));
+      return { queue, queueSlots, current, hold, sequence, history, sameBag, boundary, nextTarget, holdInCurrentBag: $('holdInCurrentBag').checked };
+    }
+
+    function makePattern() {
+      const x = getInputs();
+      const firstBlank = x.queueSlots.indexOf('');
+      if (firstBlank >= 0 && x.queueSlots.slice(firstBlank + 1).some(Boolean)) return { error: 'Fill the visible queue slots from left to right so the piece order stays correct.' };
+      if (x.hold && !$('allowHold').checked) return { error: 'A preloaded hold piece requires “Allow hold during solving” to be enabled.' };
+      if (x.boundary > x.sequence.length) return { error: 'The current-bag boundary cannot exceed the number of entered sequence pieces.' };
+      const currentKnown = [...x.history, ...x.sequence.slice(0, x.boundary)];
+      if (x.hold && x.holdInCurrentBag) currentKnown.push(x.hold);
+      const dup = currentKnown.filter((p, i) => currentKnown.indexOf(p) !== i);
+      if (dup.length) return { error: `The current bag cannot contain the same piece twice (${[...new Set(dup)].join(', ')}). Check the bag boundary or history selections.` };
+      if (currentKnown.length > 7) return { error: 'More than seven different pieces are assigned to the current bag. Check the bag boundary and history.' };
+
+      const nextBagKnown = x.sequence.slice(x.boundary);
+      const nextDup = nextBagKnown.filter((p, i) => nextBagKnown.indexOf(p) !== i);
+      if (nextDup.length) return { error: `The next-bag sequence contains a repeated piece (${[...new Set(nextDup)].join(', ')}).` };
+      if (nextBagKnown.length > 7) return { error: 'The visible sequence contains more than seven pieces in the next bag.' };
+
+      const currentRemaining = PIECES.filter(p => !currentKnown.includes(p));
+      // The percent command in current Solution Finder versions needs at least 10 input pieces.
+      // Extend into a third bag only when the current/next-bag information leaves a shorter pool.
+      const currentBagPool = (x.hold ? 1 : 0) + x.boundary + currentRemaining.length;
+      const minimumSecondBagTarget = Math.max(0, 10 - currentBagPool);
+      const secondBagTarget = Math.max(x.nextTarget, nextBagKnown.length, minimumSecondBagTarget);
+      const secondBagTotal = Math.min(7, secondBagTarget);
+      const unknownNextCount = secondBagTotal - nextBagKnown.length;
+      if (unknownNextCount < 0) return { error: 'The visible next-bag sequence is longer than a 7-bag.' };
+      const thirdBagCount = Math.max(0, secondBagTarget - 7);
+      const nextAvailable = PIECES.filter(p => !nextBagKnown.includes(p));
+      if (unknownNextCount > nextAvailable.length) return { error: 'The requested next-bag search is larger than the remaining 7-bag piece pool.' };
+
+      const parts = [];
+      // Solution Finder treats a leading mino token as the initially occupied hold slot.
+      if (x.hold) parts.push(x.hold);
+      const firstBagSequence = x.sequence.slice(0, x.boundary);
+      if (firstBagSequence.length) parts.push(...firstBagSequence);
+      if (currentRemaining.length === 7) parts.push('*p7');
+      else if (currentRemaining.length) parts.push(`[${currentRemaining.join('')}]!`);
+      if (nextBagKnown.length) parts.push(...nextBagKnown);
+      if (unknownNextCount > 0) {
+        if (secondBagTotal === 7) {
+          if (nextBagKnown.length === 0) parts.push('*!');
+          else parts.push(`[^${nextBagKnown.join('')}]!`);
+        } else if (nextBagKnown.length === 0) parts.push(`*p${unknownNextCount}`);
+        else parts.push(`[^${nextBagKnown.join('')}]p${unknownNextCount}`);
+      }
+      if (thirdBagCount > 0) parts.push(`*p${thirdBagCount}`);
+      const pattern = parts.join(', ');
+      const totalPool = currentBagPool + secondBagTotal + thirdBagCount;
+      const summary = `${currentRemaining.length} unknown in current bag · ${nextBagKnown.length} known + ${unknownNextCount} unknown in second bag${thirdBagCount ? ` · ${thirdBagCount} from third bag` : ''}${secondBagTarget > x.nextTarget ? ' · extended to meet the 10-piece solver minimum' : ''}`;
+      return { pattern, summary, totalPool, currentRemaining, unknownNextCount, inputs: x };
+    }
+
+    function updatePattern() {
+      const result = makePattern();
+      if (result.error) {
+        $('patternPreview').textContent = 'Pattern unavailable';
+        $('patternError').textContent = result.error;
+        $('patternError').classList.remove('hidden');
+        $('patternMeta').textContent = 'Resolve the queue or bag-state issue before running.';
+        $('patternPieces').textContent = '';
+        state.lastPattern = '';
+        setRunButtons();
+        return;
+      }
+      $('patternError').classList.add('hidden');
+      $('patternPreview').textContent = result.pattern;
+      $('patternMeta').textContent = result.summary;
+      $('patternPieces').textContent = `${result.totalPool} available pieces`;
+      state.lastPattern = result.pattern;
+      setRunButtons();
+    }
+
+    function normalizeFumen(value) {
+      const raw = (value || '').trim();
+      const match = raw.match(/v115@[A-Za-z0-9+\/?=._-]+/i);
+      if (!match) throw new Error('Paste a v115 Fumen code or a Fumen URL containing v115@…');
+      return match[0].replace(/[),.;]+$/, '');
+    }
+
+    let editorPages = null;
+    let editorPageIndex = 0;
+    let editorPaint = 'I';
+    let editorCodecReady = false;
+    const EDITOR_HEIGHT = 23;
+    const EDITOR_COLORS = {I:'#65d9e9',O:'#f3d56e',T:'#d38bf1',S:'#77d59a',Z:'#ed8383',L:'#f2a66e',J:'#83a9f0',X:'#9aa7b6'};
+    function setEditorStatus(message, error=false) {
+      const el = $('editorStatus'); if (!el) return;
+      el.textContent = message; el.classList.toggle('error', !!error);
+    }
+    function operationCellKeys(page) {
+      if (!page || !page.operation || typeof page.mino !== 'function') return new Set();
+      try {
+        const mino = page.mino();
+        return new Set((mino && mino.positions ? mino.positions() : []).map(pos => `${pos.x},${pos.y}`));
+      } catch (_) { return new Set(); }
+    }
+    function pieceColorKey(piece) {
+      if (!piece || piece === '_' || piece === 'EMPTY') return '';
+      return piece === 'GRAY' || piece === 'X' ? 'X' : piece;
+    }
+    function renderEditorBoard() {
+      const board = $('editorBoard');
+      if (!board || !editorPages || !editorPages[editorPageIndex]) return;
+      const page = editorPages[editorPageIndex];
+      const field = page.field;
+      const activeCells = operationCellKeys(page);
+      const activeType = page.operation && page.operation.type;
+      const fragment = document.createDocumentFragment();
+      for (let y=EDITOR_HEIGHT-1; y>=0; y--) {
+        for (let x=0; x<10; x++) {
+          const cell = document.createElement('button');
+          cell.type='button'; cell.className='editor-cell';
+          const settledKey = pieceColorKey(field.at(x,y));
+          const isActive = !!activeType && activeCells.has(`${x},${y}`);
+          const key = isActive ? pieceColorKey(activeType) : settledKey;
+          cell.dataset.piece = settledKey || '_';
+          if (key) {
+            cell.style.background = EDITOR_COLORS[key] || '#9aa7b6';
+            cell.classList.add('filled');
+          }
+          if (isActive) cell.classList.add('active-mino');
+          cell.dataset.x=String(x); cell.dataset.y=String(y);
+          cell.title=`x ${x}, y ${y}: ${isActive ? `active ${activeType}` : (settledKey || 'empty')}`;
+          cell.setAttribute('aria-label',cell.title);
+          // Use the browser's ordinary click event for each editable cell.
+          // This avoids pointer capture and keeps the interaction independent
+          // of grid re-rendering or pointer-event retargeting.
+          cell.addEventListener('click', () => paintEditorCell(cell));
+          fragment.append(cell);
+        }
+      }
+      board.replaceChildren(fragment);
+      const selector = $('editorPage');
+      selector.innerHTML = editorPages.map((item,i)=>{
+        const comment = item.comment ? ` · ${String(item.comment).replace(/[<>]/g,'').slice(0,24)}` : '';
+        return `<option value="${i}">${i+1}/${editorPages.length}${escapeHtml(comment)}</option>`;
+      }).join('');
+      selector.value=String(editorPageIndex);
+      for (const button of $('editorPalette').querySelectorAll('[data-piece]')) button.setAttribute('aria-pressed',String(button.dataset.piece===editorPaint));
+      const operationLabel = page.operation ? ` · active ${page.operation.type}` : '';
+      const commentLabel = page.comment ? ` · ${page.comment}` : '';
+      setEditorStatus(`Page ${editorPageIndex+1} of ${editorPages.length}${operationLabel}${commentLabel}`);
+    }
+    function loadEditorFromCode() {
+      if (!editorCodecReady) return;
+      try {
+        const code = normalizeFumen($('fumenInput').value);
+        editorPages = window.PCFinderFumenCodec.decoder.decode(code);
+        if (!editorPages.length) throw new Error('The Fumen has no pages.');
+        editorPageIndex = 0;
+        renderEditorBoard();
+      } catch (error) {
+        editorPages = null;
+        $('editorBoard').replaceChildren();
+        $('editorPage').innerHTML='<option value="0">—</option>';
+        setEditorStatus(error.message || 'Could not decode this Fumen.', true);
+      }
+    }
+    function updateCodeFromEditor() {
+      if (!editorCodecReady || !editorPages) return;
+      try {
+        const code = window.PCFinderFumenCodec.encoder.encode(editorPages);
+        $('fumenInput').value = code;
+        updatePattern();
+        setEditorStatus(`Updated Fumen code · page ${editorPageIndex+1}/${editorPages.length}`);
+      } catch (error) { setEditorStatus(error.message || 'Could not encode Fumen.', true); }
+    }
+    function updateEditorCellVisual(cell, page) {
+      if (!cell || !page) return;
+      const x=Number(cell.dataset.x), y=Number(cell.dataset.y);
+      const settledKey = pieceColorKey(page.field.at(x,y));
+      const activeCells = operationCellKeys(page);
+      const activeType = page.operation && page.operation.type;
+      const isActive = !!activeType && activeCells.has(`${x},${y}`);
+      const shownKey = isActive ? pieceColorKey(activeType) : settledKey;
+      cell.dataset.piece = settledKey || '_';
+      cell.style.background = shownKey ? (EDITOR_COLORS[shownKey] || '#9aa7b6') : '#111b26';
+      cell.classList.toggle('filled', !!shownKey);
+      cell.classList.toggle('active-mino', isActive);
+      cell.title = `x ${x}, y ${y}: ${isActive ? `active ${activeType}` : (settledKey || 'empty')}`;
+      cell.setAttribute('aria-label', cell.title);
+    }
+    let editorPendingEncode = false;
+    function flushEditorChanges() {
+      if (!editorPendingEncode) return;
+      editorPendingEncode = false;
+      updateCodeFromEditor();
+    }
+    function paintEditorCell(cell, deferEncode=false) {
+      if (!editorPages || !cell || !cell.isConnected) return false;
+      const x=Number(cell.dataset.x), y=Number(cell.dataset.y);
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 10 || y < 0 || y >= EDITOR_HEIGHT) return false;
+      const page = editorPages[editorPageIndex];
+      if (!page || !page.field) return false;
+      const value = editorPaint === 'X' ? 'GRAY' : editorPaint === '_' ? 'EMPTY' : editorPaint;
+      const current = pieceColorKey(page.field.at(x,y));
+      const next = pieceColorKey(value);
+      // Avoid redundant writes/encoding for cells already in the selected state.
+      if (current === next) return false;
+      page.field.set(x,y,value);
+      // Only this cell's presentation is updated; the grid is never replaced
+      // while a mouse gesture is in progress.
+      updateEditorCellVisual(cell, page);
+      if (deferEncode) editorPendingEncode = true;
+      else updateCodeFromEditor();
+      return true;
+    }
+
+    // Plain mouse events are intentional here: they preserve normal browser
+    // click behaviour and avoid pointer-capture retargeting. A click commits
+    // immediately; a drag paints each entered cell and encodes once on release.
+    const editorBoard = $('editorBoard');
+    let editorMousePainting = false;
+    let editorLastMouseCell = null;
+    editorBoard.addEventListener('mousedown', event => {
+      if (event.button !== 0) return;
+      const cell = event.target.closest && event.target.closest('.editor-cell');
+      if (!cell) return;
+      editorMousePainting = true;
+      editorLastMouseCell = cell;
+      event.preventDefault();
+      paintEditorCell(cell, true);
+    });
+    editorBoard.addEventListener('mouseover', event => {
+      if (!editorMousePainting || (event.buttons & 1) === 0) return;
+      const cell = event.target.closest && event.target.closest('.editor-cell');
+      if (cell && cell !== editorLastMouseCell) {
+        editorLastMouseCell = cell;
+        paintEditorCell(cell, true);
+      }
+    });
+    function stopEditorMousePainting() {
+      editorMousePainting = false;
+      editorLastMouseCell = null;
+      flushEditorChanges();
+    }
+    window.addEventListener('mouseup', stopEditorMousePainting);
+    window.addEventListener('blur', stopEditorMousePainting);
+    // Native click remains the primary edit path, including keyboard/touch
+    // activation. The mousedown path above only makes drag painting possible;
+    // a post-mouseup click on the same cell is harmless because writes are idempotent.
+    editorBoard.addEventListener('click', event => {
+      const cell = event.target.closest && event.target.closest('.editor-cell');
+      if (cell) paintEditorCell(cell);
+    });
+    $('editorPalette').addEventListener('click', event => {
+      const button=event.target.closest('[data-piece]'); if (!button) return;
+      editorPaint=button.dataset.piece;
+      for (const option of $('editorPalette').querySelectorAll('[data-piece]')) option.setAttribute('aria-pressed',String(option===button));
+      setEditorStatus(`Paint tool: ${editorPaint === '_' ? 'Erase' : editorPaint === 'X' ? 'Gray' : editorPaint}`);
+    });
+    $('editorPage').addEventListener('change', () => {
+      if (!editorPages) return;
+      editorPageIndex=Math.max(0,Math.min(editorPages.length-1,Number($('editorPage').value)||0));
+      renderEditorBoard();
+    });
+    $('loadEditorButton').addEventListener('click', loadEditorFromCode);
+    $('clearEditorButton').addEventListener('click', () => {
+      if (!editorPages) return;
+      const field=editorPages[editorPageIndex].field;
+      for (let y=0;y<EDITOR_HEIGHT;y++) for (let x=0;x<10;x++) field.set(x,y,'EMPTY');
+      renderEditorBoard(); updateCodeFromEditor();
+    });
+    $('fumenInput').addEventListener('change', loadEditorFromCode);
+    window.addEventListener('pcfinder-fumen-codec-ready', () => {
+      editorCodecReady=true;
+      loadEditorFromCode();
+      if (editorPages) setEditorStatus('Click or drag across cells to paint. Fumen code updates automatically.');
+    });
+    window.addEventListener('pcfinder-fumen-codec-error', () => setEditorStatus('Fumen codec could not load. Check your internet connection.', true));
+    let fumenInputTimer = null;
+    $('fumenInput').addEventListener('input', () => {
+      if (!editorCodecReady) return;
+      clearTimeout(fumenInputTimer);
+      fumenInputTimer = setTimeout(loadEditorFromCode, 180);
+    });
+
+    function setConnection(ok, text) {
+      $('connectionDot').className = `dot ${ok ? 'ok' : 'bad'}`;
+      $('connectionText').textContent = text;
+    }
+
+    async function api(path, options={}) {
+      const response = await fetch(path, options);
+      const contentType = response.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await response.json() : await response.text();
+      if (!response.ok) throw new Error((data && data.error) || `Request failed (${response.status})`);
+      return data;
+    }
+
+    async function refreshConfig() {
+      try {
+        const config = await api('/api/config');
+        state.configured = !!config.configured;
+        if (state.configured) {
+          setConnection(true, `Solution Finder: ${config.workingDirName || 'connected'}`);
+          $('setupModal').classList.add('hidden');
+        } else {
+          setConnection(false, 'Solution Finder folder not set');
+          // Keep the board editor usable before the solver is configured.
+          // Setup is opened only when the user requests it or starts a search.
+          $('setupMessage').textContent = 'Choose the extracted Solution Finder folder to enable searches.';
+          $('setupModal').classList.add('hidden');
+        }
+      } catch (err) {
+        setConnection(false, 'Local bridge not responding');
+        $('setupMessage').textContent = `Cannot contact the local wrapper server: ${err.message}. Start the app with start.bat.`;
+        $('setupModal').classList.add('hidden');
+      }
+    }
+
+    async function chooseFolder() {
+      $('chooseSetupFolderButton').disabled = true;
+      $('setupMessage').textContent = 'Opening Windows folder picker…';
+      try {
+        const result = await api('/api/setup', { method: 'POST' });
+        if (!result.configured) throw new Error(result.error || 'The selected folder does not contain sfinder.bat.');
+        state.configured = true;
+        $('setupMessage').textContent = `Connected to ${result.workingDir}`;
+        $('setupModal').classList.add('hidden');
+        await refreshConfig();
+      } catch (err) {
+        $('setupMessage').textContent = err.message;
+      } finally {
+        $('chooseSetupFolderButton').disabled = false;
+      }
+    }
+
+    function setBusy(busy, mode='') {
+      state.busy = busy;
+      $('pathButton').disabled = busy;
+      $('percentButton').disabled = busy;
+      if (busy) {
+        $('pathButton').innerHTML = mode === 'path' ? '<span class="spinner"></span><span>Searching…</span>' : '<span>Find solutions</span>';
+        $('percentButton').innerHTML = mode === 'percent' ? '<span class="spinner"></span><span>Calculating…</span>' : 'Calculate probability';
+      } else {
+        $('pathButton').textContent = 'Find solutions';
+        $('percentButton').textContent = 'Calculate probability';
+      }
+      setRunButtons();
+    }
+
+    function setRunButtons() {
+      const patternOk = !!state.lastPattern;
+      $('pathButton').disabled = state.busy || !patternOk || !state.configured;
+      $('percentButton').disabled = state.busy || !patternOk || !state.configured;
+    }
+
+    function showResultArea() {
+      $('resultsModal').classList.remove('hidden');
+      $('resultsContent').classList.remove('hidden');
+    }
+
+    function updateViewResultsButton() {
+      $('viewResultsButton').disabled = !state.hasResults || state.busy;
+    }
+
+    async function runSolver(mode) {
+      if (!state.configured) { $('setupModal').classList.remove('hidden'); return; }
+      const pattern = makePattern();
+      if (pattern.error) { updatePattern(); return; }
+      let tetfu;
+      try { tetfu = normalizeFumen($('fumenInput').value); }
+      catch (err) { alert(err.message); return; }
+      const clearLines = Number($('clearLines').value);
+      const threads = Number($('threads').value);
+      const treeDepth = Number($('treeDepth').value);
+      if (!Number.isInteger(clearLines) || clearLines < 1 || clearLines > 20) { alert('Clear lines must be between 1 and 20.'); return; }
+      if (!Number.isInteger(threads) || threads < 1 || threads > 64) { alert('Threads must be between 1 and 64.'); return; }
+      if (!Number.isInteger(treeDepth) || treeDepth < 1 || treeDepth > 20) { alert('Tree depth must be between 1 and 20.'); return; }
+      setBusy(true, mode);
+      state.hasResults = false;
+      updateViewResultsButton();
+      $('percentCard').style.display = 'none';
+      $('resultHeading').textContent = mode === 'path' ? 'Searching for PC placements…' : 'Calculating probability…';
+      $('resultStatus').textContent = `Running ${mode} with clear-line ${clearLines}`;
+      $('resultMetrics').innerHTML = '';
+      $('solutionGrid').innerHTML = '';
+      showResultArea();
+      $('consoleOutput').textContent = 'Starting Solution Finder…';
+      $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nClear lines: ${clearLines}\nPatterns: ${pattern.pattern}`;
+      try {
+        const payload = {
+          mode, tetfu, pattern: pattern.pattern,
+          clearLines, threads, treeDepth,
+          hold: $('allowHold').checked ? 'use' : 'avoid',
+          drop: $('dropMode').value
+        };
+        const result = await api('/api/run', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: new URLSearchParams(payload).toString()
+        });
+        state.latestRunId = result.runId;
+        state.latestOutputFolder = result.outputFolder;
+        $('openOutputButton').disabled = false;
+        $('consoleOutput').textContent = result.console || '(No console output returned.)';
+        $('runDetails').textContent = `Command: ${result.command}\nPattern: ${pattern.pattern}\nOutput: ${result.outputFolder}\nExit code: ${result.exitCode}`;
+        if (mode === 'path') {
+          state.parsed.minimal = result.minimalAvailable ? await loadPathHtml(result.runId, 'minimal') : null;
+          state.parsed.unique = result.uniqueAvailable ? await loadPathHtml(result.runId, 'unique') : null;
+          state.kind = state.parsed.minimal ? 'minimal' : 'unique';
+          $('resultHeading').textContent = 'Path results';
+          $('resultStatus').textContent = `Completed in ${result.elapsedMs} ms · ${result.exitCode === 0 ? 'solver finished' : 'solver returned a non-zero exit code'}`;
+          $('resultTabs').classList.toggle('hidden', !state.parsed.minimal && !state.parsed.unique);
+          updateTabs();
+          renderPathResults();
+          if (!state.parsed.minimal && !state.parsed.unique) $('resultSubheading').textContent = 'No HTML result file was found. Check the solver console output.';
+        } else {
+          $('resultHeading').textContent = 'Probability calculation';
+          $('resultStatus').textContent = `Completed in ${result.elapsedMs} ms`;
+          $('resultTabs').classList.add('hidden');
+          $('resultSubheading').textContent = 'Raw output from the percent command.';
+          $('allSolutionsLink').classList.add('hidden');
+          $('solutionGrid').innerHTML = '';
+          $('percentCard').style.display = 'block';
+          $('percentOutput').textContent = result.console || '(No percent output returned.)';
+          $('resultMetrics').innerHTML = extractPercentMetric(result.console);
+        }
+        state.hasResults = true;
+      } catch (err) {
+        $('resultHeading').textContent = 'Search failed';
+        $('resultStatus').textContent = err.message;
+        $('consoleOutput').textContent = err.stack || err.message;
+        $('resultSubheading').textContent = 'Check the setup and solver output above.';
+        showResultArea();
+        state.hasResults = true;
+      } finally {
+        setBusy(false);
+        updateViewResultsButton();
+      }
+    }
+
+    async function loadPathHtml(runId, kind) {
+      const html = await api(`/api/output?runId=${encodeURIComponent(runId)}&kind=${kind}`);
+      return parsePathHtml(html, kind);
+    }
+
+    function parsePathHtml(html, kind) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const header = doc.querySelector('header');
+      const headerText = header ? header.textContent.replace(/\s+/g, ' ').trim() : '';
+      const allAnchor = header ? [...header.querySelectorAll('a[href]')].find(a => /all solutions/i.test(a.textContent)) || header.querySelector('a[href]') : null;
+      const sections = [];
+      for (const section of doc.querySelectorAll('section')) {
+        const title = section.querySelector('h2')?.textContent.trim() || section.id || 'Solutions';
+        const results = [];
+        for (const div of section.querySelectorAll(':scope > div')) {
+          const anchor = div.querySelector('a[href]');
+          if (!anchor) continue;
+          const href = anchor.getAttribute('href') || '';
+          if (!href.includes('v115@') && !href.toLowerCase().includes('fumen')) continue;
+          const text = div.textContent.replace(/\s+/g, ' ').trim();
+          const percent = text.match(/\/\s*([0-9]+(?:\.[0-9]+)?)\s*%/);
+          const count = text.match(/\[(\d+)\]/);
+          results.push({ href, description: anchor.textContent.trim(), percent: percent ? percent[1] + '%' : '', count: count ? count[1] : '' });
+        }
+        if (results.length) sections.push({ title, results });
+      }
+      const total = headerText.match(/(\d+)\s+solutions/i);
+      return { kind, headerText, total: total ? Number(total[1]) : sections.reduce((n,s)=>n+s.results.length,0), allHref: allAnchor?.getAttribute('href') || '', sections, results: sections.flatMap(s => s.results) };
+    }
+
+    function fumenViewerUrl(href) {
+      try {
+        const match = href.match(/v115@[A-Za-z0-9+\/?=._-]+/i);
+        if (match) return `https://fumen.zui.jp/?${match[0].replace(/[),.;]+$/, '')}`;
+        return href.replace(/^http:/i, 'https:');
+      } catch { return href; }
+    }
+
+    function updateTabs() {
+      for (const button of $('resultTabs').querySelectorAll('.tab')) button.classList.toggle('active', button.dataset.kind === state.kind);
+    }
+
+    function extractFumenCode(href) {
+      const match = String(href || '').match(/v115@[A-Za-z0-9+\/?=._-]+/i);
+      return match ? match[0].replace(/[),.;]+$/, '') : '';
+    }
+    function buildNativeBoard(field, page, className='solution-board') {
+      const grid = document.createElement('div');
+      grid.className = className;
+      const activeCells = operationCellKeys(page);
+      const activeType = page && page.operation ? page.operation.type : '';
+      for (let y=EDITOR_HEIGHT-1; y>=0; y--) {
+        for (let x=0; x<10; x++) {
+          const settledKey = pieceColorKey(field.at(x,y));
+          const isActive = !!activeType && activeCells.has(`${x},${y}`);
+          const key = isActive ? pieceColorKey(activeType) : settledKey;
+          const cell = document.createElement('span');
+          cell.className = 'solution-cell';
+          if (key) { cell.classList.add('filled'); cell.style.background = EDITOR_COLORS[key] || '#9aa7b6'; }
+          if (isActive) cell.classList.add('active-mino');
+          grid.append(cell);
+        }
+      }
+      return grid;
+    }
+    function renderSolutionBoard(code) {
+      const wrap = document.createElement('div');
+      wrap.className = 'solution-preview-wrap';
+      if (!editorCodecReady || !code) {
+        const fallback = document.createElement('div');
+        fallback.className = 'solution-preview-meta';
+        fallback.textContent = code ? 'Fumen codec unavailable' : 'No Fumen code found';
+        wrap.append(fallback);
+        return wrap;
+      }
+      try {
+        const pages = window.PCFinderFumenCodec.decoder.decode(code);
+        if (!pages.length) throw new Error('No pages');
+        const page = pages[pages.length - 1];
+        wrap.append(buildNativeBoard(page.field, page));
+        const meta = document.createElement('div');
+        meta.className = 'solution-preview-meta';
+        meta.textContent = `Page ${pages.length}/${pages.length}${page.operation ? ` · ${page.operation.type} active` : ''}${page.comment ? ` · ${page.comment}` : ''}`;
+        wrap.append(meta);
+      } catch (error) {
+        const fallback = document.createElement('div');
+        fallback.className = 'solution-preview-meta';
+        fallback.textContent = 'Could not decode this result';
+        wrap.append(fallback);
+      }
+      return wrap;
+    }
+    function renderPathResults() {
+      const data = state.parsed[state.kind];
+      showResultArea();
+      if (!data) {
+        $('solutionGrid').textContent = 'This result type was not generated.';
+        $('resultMetrics').innerHTML = '';
+        $('allSolutionsLink').classList.add('hidden');
+        $('resultSubheading').textContent = 'No file was found for this output type.';
+        return;
+      }
+      $('resultMetrics').innerHTML = `
+        <div class="metric"><div class="metric-value">${data.total}</div><div class="metric-label">${state.kind} solutions</div></div>
+        <div class="metric"><div class="metric-value">${data.results.length}</div><div class="metric-label">Rendered results</div></div>
+        <div class="metric"><div class="metric-value">${data.sections.length}</div><div class="metric-label">Result groups</div></div>`;
+      $('resultSubheading').textContent = data.headerText || `${data.results.length} ${state.kind} results`;
+      if (data.allHref) {
+        $('allSolutionsLink').href = fumenViewerUrl(data.allHref);
+        $('allSolutionsLink').classList.remove('hidden');
+      } else $('allSolutionsLink').classList.add('hidden');
+
+      // Sort a copy of results by probability (descending) before slicing
+      const sortedResults = [...data.results].sort((a, b) => {
+        const probA = parseFloat(a.percent) || 0;
+        const probB = parseFloat(b.percent) || 0;
+        return probB - probA;
+      });
+
+      const flat = sortedResults.slice(0, state.visibleLimit);
+      const grid = $('solutionGrid');
+      grid.replaceChildren();
+      flat.forEach((r, i) => {
+        const src = fumenViewerUrl(r.href);
+        const article = document.createElement('article');
+        article.className = 'solution-card';
+        const top = document.createElement('div');
+        top.className = 'solution-top';
+        const name = document.createElement('div');
+        name.className = 'solution-name';
+        name.textContent = r.description || `Solution ${i+1}`;
+        const stats = document.createElement('div');
+        stats.className = 'solution-stats';
+        stats.textContent = [r.percent, r.count ? `[${r.count}]` : ''].filter(Boolean).join('\n');
+        top.append(name, stats);
+        article.append(top, renderSolutionBoard(extractFumenCode(r.href)));
+        const foot = document.createElement('div');
+        foot.className = 'solution-foot';
+        const label = document.createElement('span'); label.textContent = `Solution ${i+1}`;
+        const link = document.createElement('a'); link.href = src; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open Fumen';
+        foot.append(label, link);
+        article.append(foot);
+        grid.append(article);
+      });
+      $('loadMoreButton').classList.toggle('hidden', sortedResults.length <= state.visibleLimit);
+      $('loadMoreButton').textContent = `Show more (${Math.min(12, sortedResults.length - state.visibleLimit)} of ${sortedResults.length - state.visibleLimit} remaining)`;
+    }
+
+    function extractPercentMetric(text) {
+      if (!text) return '';
+      const matches = [...text.matchAll(/([0-9]+(?:\.[0-9]+)?)\s*%/g)].slice(0,3);
+      if (!matches.length) return '';
+      return matches.map((m,i)=>`<div class="metric"><div class="metric-value">${m[1]}%</div><div class="metric-label">${i === 0 ? 'Reported probability' : 'Additional rate'}</div></div>`).join('');
+    }
+
+    function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function escapeAttr(value) { return escapeHtml(value); }
+
+    // Queue and bag controls regenerate the pattern immediately.
+    document.addEventListener('change', (event) => {
+      if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #holdInCurrentBag, #historyGrid input, #allSequenceInCurrentBag, #currentBagCount, #nextBagCount')) {
+        const seq = getInputs().sequence;
+        $('currentBagCount').max = String(seq.length);
+        if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+        updatePattern();
+      }
+    });
+    for (const id of ['fumenInput','clearLines','threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
+    $('pathButton').addEventListener('click', () => runSolver('path'));
+    $('percentButton').addEventListener('click', () => runSolver('percent'));
+    $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
+    $('viewResultsButton').addEventListener('click', () => {
+      if (state.hasResults) showResultArea();
+    });
+    $('closeResultsButton').addEventListener('click', () => $('resultsModal').classList.add('hidden'));
+    $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) $('resultsModal').classList.add('hidden'); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') $('resultsModal').classList.add('hidden'); });
+    $('chooseSetupFolderButton').addEventListener('click', chooseFolder);
+    $('cancelSetupButton').addEventListener('click', () => $('setupModal').classList.add('hidden'));
+    $('clearFumenButton').addEventListener('click', () => {
+      $('fumenInput').value = '';
+      editorPages = null;
+      $('editorBoard').replaceChildren();
+      $('editorPage').innerHTML = '<option value="0">—</option>';
+      setEditorStatus('Paste a Fumen code and select Load code.', false);
+      updatePattern();
+    });
+    $('copyPatternButton').addEventListener('click', async () => {
+      if (!state.lastPattern) return;
+      try { await navigator.clipboard.writeText(state.lastPattern); $('copyPatternButton').textContent = 'Copied'; setTimeout(()=> $('copyPatternButton').textContent='Copy', 1300); }
+      catch { alert('Clipboard access is unavailable. Select and copy the pattern text.'); }
+    });
+    $('resultTabs').addEventListener('click', (event) => {
+      const btn = event.target.closest('.tab');
+      if (!btn) return;
+      state.kind = btn.dataset.kind; state.visibleLimit = 12; updateTabs(); renderPathResults();
+    });
+    $('loadMoreButton').addEventListener('click', () => { state.visibleLimit += 12; renderPathResults(); });
+    $('openOutputButton').addEventListener('click', async () => {
+      if (!state.latestRunId) return;
+      try { await api('/api/open-output', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body: new URLSearchParams({runId: state.latestRunId}).toString() }); }
+      catch (err) { alert(err.message); }
+    });
+
+    // Initialize bag-boundary display and restore local setup state.
+    $('allSequenceInCurrentBag').addEventListener('change', () => {
+      $('boundaryControl').classList.toggle('hidden', $('allSequenceInCurrentBag').checked);
+      const seq = getInputs().sequence;
+      if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+      updatePattern();
+    });
+    $('currentBagCount').addEventListener('input', updatePattern);
+    $('nextBagCount').addEventListener('input', updatePattern);
+    $('currentBagCount').value = '5';
+    $('boundaryControl').classList.add('hidden');
+    updatePattern();
+    refreshConfig();
+  </script>
+</body>
+</html>
