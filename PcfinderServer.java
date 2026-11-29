@@ -43,6 +43,8 @@ public class PcfinderServer {
     private final Path appDir;
     private final Path configFile;
     private final Map<String, RunInfo> runs = new ConcurrentHashMap<String, RunInfo>();
+    private final Map<String, ActiveRun> activeRuns = new ConcurrentHashMap<String, ActiveRun>();
+    private final Map<String, Boolean> cancelRequests = new ConcurrentHashMap<String, Boolean>();
     private volatile Install install;
 
     private PcfinderServer(Path appDir) {
@@ -105,6 +107,10 @@ public class PcfinderServer {
             }
             if ("POST".equals(method) && "/api/run".equals(path)) {
                 handleRun(exchange);
+                return;
+            }
+            if ("POST".equals(method) && "/api/cancel".equals(path)) {
+                handleCancel(exchange);
                 return;
             }
             if ("GET".equals(method) && "/api/output".equals(path)) {
@@ -255,6 +261,8 @@ public class PcfinderServer {
         }
         Map<String, String> form = parseForm(readBody(exchange));
         String mode = form.getOrDefault("mode", "path").toLowerCase();
+        String requestId = form.getOrDefault("requestId", "").trim();
+        if (!requestId.matches("[A-Za-z0-9_-]{1,100}")) requestId = UUID.randomUUID().toString();
         String tetfu = form.getOrDefault("tetfu", "").trim();
         String pattern = form.getOrDefault("pattern", "").trim();
         int clearLines = parseInt(form.get("clearLines"), 5);
@@ -300,20 +308,30 @@ public class PcfinderServer {
             args.add("--log-path"); args.add(logRel);
         }
         String commandLine = current.batch.getFileName().toString() + " " + String.join(" ", args);
-        String psScript = buildPowerShellScript(current, args);
+        Path pidFile = outputDir.resolve("wrapper-process.pid");
+        String psScript = buildPowerShellScript(current, args, pidFile);
         String encodedScript = java.util.Base64.getEncoder().encodeToString(psScript.getBytes(StandardCharsets.UTF_16LE));
         long start = System.currentTimeMillis();
         ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedScript);
         pb.directory(current.workingDir.toFile());
         pb.redirectErrorStream(true);
         Process process = pb.start();
+        ActiveRun active = new ActiveRun(process, pidFile);
+        activeRuns.put(requestId, active);
+        if (cancelRequests.containsKey(requestId)) terminateActiveRun(active);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        try (InputStream in = process.getInputStream()) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) output.write(buffer, 0, read);
+        int exitCode;
+        try {
+            try (InputStream in = process.getInputStream()) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) != -1) output.write(buffer, 0, read);
+            }
+            exitCode = process.waitFor();
+        } finally {
+            activeRuns.remove(requestId);
         }
-        int exitCode = process.waitFor();
+        boolean cancelled = cancelRequests.remove(requestId) != null;
         long elapsed = System.currentTimeMillis() - start;
         String console = new String(output.toByteArray(), StandardCharsets.UTF_8);
         if ("percent".equals(mode)) {
@@ -329,6 +347,8 @@ public class PcfinderServer {
         runs.put(runId, info);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("runId", runId);
+        result.put("requestId", requestId);
+        result.put("cancelled", cancelled);
         result.put("mode", mode);
         result.put("console", console);
         result.put("command", current.batch.getFileName().toString() + " " + String.join(" ", args));
@@ -340,13 +360,50 @@ public class PcfinderServer {
         sendJson(exchange, 200, result);
     }
 
-    private String buildPowerShellScript(Install current, List<String> args) {
+    private String buildPowerShellScript(Install current, List<String> args, Path pidFile) {
         StringBuilder b = new StringBuilder();
         b.append("Set-Location -LiteralPath ").append(psQuote(current.workingDir.toString()));
+        // Record the PowerShell PID so taskkill /T can terminate the entire
+        // batch/Java child-process tree on Java 8 as well as newer runtimes.
+        b.append("; Set-Content -LiteralPath ").append(psQuote(pidFile.toString())).append(" -Value $PID -Encoding ASCII");
         b.append("; & ").append(psQuote(current.batch.toString()));
         for (String arg : args) b.append(' ').append(psQuote(arg));
         b.append("; exit $LASTEXITCODE");
         return b.toString();
+    }
+
+    private void handleCancel(HttpExchange exchange) throws Exception {
+        Map<String, String> form = parseForm(readBody(exchange));
+        String requestId = form.getOrDefault("requestId", "").trim();
+        if (!requestId.matches("[A-Za-z0-9_-]{1,100}")) {
+            sendJson(exchange, 400, mapOf("error", "A valid request ID is required."));
+            return;
+        }
+        cancelRequests.put(requestId, Boolean.TRUE);
+        ActiveRun active = activeRuns.get(requestId);
+        if (active != null) terminateActiveRun(active);
+        sendJson(exchange, 200, mapOf("accepted", true, "processFound", active != null));
+    }
+
+    private void terminateActiveRun(ActiveRun active) {
+        try {
+            String pid = "";
+            for (int attempt = 0; attempt < 20 && active.process.isAlive() && pid.isEmpty(); attempt++) {
+                if (Files.isRegularFile(active.pidFile)) {
+                    pid = new String(Files.readAllBytes(active.pidFile), StandardCharsets.US_ASCII).trim();
+                } else {
+                    try { Thread.sleep(40L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+            if (pid.matches("\\d+")) {
+                Process killer = new ProcessBuilder("taskkill.exe", "/PID", pid, "/T", "/F").redirectErrorStream(true).start();
+                try { killer.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+        } catch (Exception ignored) {
+            // Fall through to terminating the wrapper's PowerShell process.
+        } finally {
+            try { active.process.destroyForcibly(); } catch (Throwable ignored) {}
+        }
     }
 
     private String psQuote(String value) {
@@ -482,5 +539,11 @@ public class PcfinderServer {
         RunInfo(Path outputDir, Path unique, Path minimal, String console, String mode) {
             this.outputDir = outputDir; this.unique = unique; this.minimal = minimal; this.console = console; this.mode = mode;
         }
+    }
+
+    private static class ActiveRun {
+        final Process process;
+        final Path pidFile;
+        ActiveRun(Process process, Path pidFile) { this.process = process; this.pidFile = pidFile; }
     }
 }

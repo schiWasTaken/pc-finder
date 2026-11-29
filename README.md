@@ -29,9 +29,13 @@ Keep the command window open while using the wrapper.
 
 ## Board editor and previews
 
-The starting-field editor is native to PC Finder. Paste a v115 Fumen code or URL into **Initial Fumen code**; the board loads automatically. **New Fumen code** shows the encoded result as you edit. Select a block type and click a board cell to paint it; choose **Erase** to clear a cell. The initial code remains unchanged as the base. **Revert to initial** restores the original field at any time. The editor changes only the selected page's settled field; its active operation is shown with an independent outline so it does not hide edits to the settled cells. Other pages, comments, operations, and page flags remain in the decoded page list and are passed back to the encoder. A board click updates the field and new Fumen code immediately. The editor uses one delegated pointer/click path, does not suppress the browser's click event, and does not rebuild the grid while painting.
+The starting-field editor is native to PC Finder. Paste a v115 Fumen code or URL into the single **Fumen code** textbox; the board loads automatically. The textbox always shows the current code that will be sent to Solution Finder. The originally pasted Fumen is kept as an internal snapshot, and **Revert to pasted version** restores it after edits. Pasting a different Fumen establishes a new snapshot.
 
-Solver results use the same native 10-column board renderer. It displays the final page of each result Fumen, with that page's active operation drawn separately. **Open Fumen** remains available as an external fallback. The previous v5 proxy that rewrote the official Fumen viewer's HTML/CSS has been removed. Use **View results** in the top bar to reopen the most recent result modal after closing it; this reuses the results already loaded in the current app session and does not recalculate them.
+Choose a piece colour in the compact palette, then click or drag across the board to paint. Right-click or right-drag to erase. Scroll over the board or palette to cycle the active paint colour. The editor changes only the selected page's settled field; its active operation is shown with an independent outline so it does not hide edits to settled cells. Other pages, comments, operations, and page flags remain in the decoded page list and are passed back to the encoder.
+
+The yellow horizontal marker shows the number of bottom rows included by **Maximum height / lines**. Drag its handle or edit the number to change the `--clear-line` value used by Solution Finder. PC Finder counts empty cells inside this highlighted region and warns when that count is not divisible by four. This is a warning rather than a hard block, so the user can still experiment with unusual fields.
+
+Solver results use the same native 10-column board renderer. It displays the final page of each result Fumen, with that page's active operation drawn separately. **Open Fumen** remains available as an external fallback. The previous v5 proxy that rewrote the official Fumen viewer's HTML/CSS has been removed. **View results** is always available, including while a search is running, and reopens the result modal without recalculating. While a solver process is running, **Abort search** requests termination of the active Solution Finder process tree.
 
 Fumen encoding and decoding use the MIT-licensed `tetris-fumen` package, loaded as an ES module from `esm.sh`. An internet connection is therefore required for the codec. The visible grid covers the 10x23 play area; the library's optional garbage row at y=-1 is not exposed as an editable row.
 
@@ -52,15 +56,17 @@ The wrapper invokes the root-level `sfinder.bat` for both `path` and `percent`, 
 
 The author's `sfinder-cpp` repository is not currently a feature-complete drop-in replacement. Its public entry point is a hard-coded sample/benchmark executable, and its `PerfectFinder::run` returns one `Solution` path rather than the Java tool's full path-result set. The C++ library contains an SRS move generator and hold-related search state, but the repository does not provide the Java CLI's command set, a probability command, a bag-probability interface, or a stable JSON protocol. Replacing the Java engine with it would remove functionality. The current release therefore still requires Java; a bundled private runtime or a properly parity-tested native port is a separate follow-up.
 
-## Solver settings
+## Solver settings and results
 
-- Clear lines maps to `--clear-line`.
+- The board-side **Maximum height / lines** control maps to `--clear-line`.
 - Allow hold maps to `--hold use` or `--hold avoid`.
 - Drop selects softdrop or harddrop.
 - Threads maps to `--threads`.
 - Tree depth is used by `percent --tree-depth`.
 
-Path search writes Unique and Minimal HTML output to the Solution Finder installation. PC Finder extracts the Fumen links and renders native result boards in a popup.
+Path search writes Unique and Minimal HTML output to the Solution Finder installation. PC Finder parses the Japanese/English no-line-erasure and with-line-erasure groups and renders them as separate result sections. Within each section, solutions are sorted by reported coverage (highest first). The percentage is the share of checked queue sequences that the solution covers (`cov%`); the bracketed count is the number covered (`cov#`). When the HTML includes the number of checked input sequences, each card shows `covered / checked` as well as a percentage bar. This is queue coverage, not a guarantee about an arbitrary queue outside the checked pattern pool.
+
+The optional B2B enhancement is not part of this wrapper build. Solution Finder exposes a separate `cover` command with a documented `b2b` mode, but that command is not a drop-in replacement for the current `path` search. The documented B2B condition accepts Tetris or T-spin clears and rejects other line clears. Matching TETR.IO's All-spinplus eligibility would also require checking its spin-detection and kick rules against the solver's available drop/kick model before presenting those results as equivalent.
 
 ## Troubleshooting
 
@@ -75,7 +81,8 @@ The v5 `/api/fumen-preview` handler fetched the official Fumen viewer page and r
 
 ## Verification and known limits
 
-- The HTML/JavaScript UI was exercised in Chromium with a deterministic test double for the documented `tetris-fumen` API. The regression test covered 230 editor cells, clicking an active-operation cell, all seven piece colours plus gray, erasing, immediate board visual updates, initial/new code separation, reverting to the initial code, multi-page comments/flags/operations, a click immediately after pasting new base code, and enabling Find solutions after a successful config lookup with no known queue pieces. This tests editor interaction and page plumbing, not the third-party codec's binary output.
-- The Java bridge compiled against Java 8 APIs. A Java fixture test verified auto-detection of `app\solution-finder\sfinder.bat`, that `starter\run-perfect-percent.bat` is ignored as a helper, folder-picker selection of the wrapper root / Solution Finder root / `starter` path, and persistence of the correct working directory. The test did not invoke a real Windows Solution Finder installation.
-- The actual `tetris-fumen` package could not be fetched into this build environment. Therefore a real known-code decode/edit/encode/decode round trip has not been independently verified here. The app still loads version 1.1.3 from `esm.sh`, so the codec requires an internet connection.
-- No Solution Finder installation or Java solver outputs were included in the supplied archives. Therefore the Java-vs-C++ differential test was not possible. The app intentionally keeps the existing Java engine path and does not claim Java-free execution or a native solver replacement.
+- The updated UI was exercised in Chromium with a deterministic test double that mimics the real Fumen library's copy-on-access `Page.field` behavior. The regression harness covers the single Fumen textbox and immutable revert snapshot, persistent field edits, drag paint/right-drag erase, right-click erase, palette/board wheel cycling, piece-picker wheel cycling, all 230 board cells, the draggable height marker, empty-cell divisibility warnings, Japanese line-clear grouping, coverage sorting/count display, always-available results modal, and the Abort UI flow.
+- The Java bridge compiles against Java 8 APIs. The cancellation code uses Windows `taskkill.exe /T` to terminate the PowerShell process tree, which should include the launched batch/Java solver. Actual process-tree termination still needs validation on a Windows machine with a real Solution Finder installation; the local test environment is Linux and does not run that Windows process tree.
+- The actual `tetris-fumen` package was not fetched into this build environment. Therefore the Playwright test validates UI logic and the known copy-on-access behavior, not a fresh upstream binary Fumen round trip. The app loads version 1.1.3 from `esm.sh`, so the codec requires an internet connection.
+- No Solution Finder installation or generated path HTML from the user's Windows setup was available in this environment. Result parsing was tested against the official documented HTML shape and the Japanese headings from the supplied example; a real local solver run remains the final integration check.
+- B2B mode and TETR.IO All-spinplus-specific spin recognition are not implemented in this build. The current wrapper still uses Solution Finder's `path` and `percent` commands.

@@ -77,7 +77,7 @@
     .piece-picker-trigger .piece-name { min-width:0; font-size:10px; font-weight:750; }
     .piece-picker-trigger .piece-placeholder { color:var(--muted); font-size:11px; white-space:nowrap; }
     .piece-picker-trigger .chevron { position:absolute; right:4px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:8px; line-height:1; }
-    .piece-menu { position:fixed; z-index:10000; width:216px; max-width:calc(100vw - 24px); padding:6px; border:1px solid #3a5068; border-radius:10px; background:#101a26; box-shadow:0 14px 30px rgba(0,0,0,.48); }
+    .piece-menu { position:fixed; z-index:10000; width:216px; max-width:calc(100vw - 24px); max-height:min(340px,calc(100vh - 24px)); overflow-y:auto; overscroll-behavior:contain; padding:6px; border:1px solid #3a5068; border-radius:10px; background:#101a26; box-shadow:0 14px 30px rgba(0,0,0,.48); }
     .piece-menu[hidden] { display:none!important; }
     .piece-menu:not([hidden]) { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
     .piece-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; width:100%; min-width:0; height:48px; min-height:0; padding:3px 1px; overflow:hidden; border:1px solid transparent; border-radius:7px; background:transparent; color:#cbd8e5; cursor:pointer; }
@@ -111,21 +111,33 @@
     details summary::-webkit-details-marker { display: none; }
     details summary:after { content: "＋"; float: right; color: var(--muted); }
     details[open] summary:after { content: "−"; }
-    .native-editor { display: flex; align-items: flex-start; gap: 14px; margin-top: 12px; }
-    .editor-board-wrap { padding: 7px; border: 1px solid #34475c; border-radius: 9px; background: #09121b; }
+    .native-editor { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; }
+    .editor-board-wrap { position:relative; flex:0 0 auto; padding: 7px; border: 1px solid #34475c; border-radius: 9px; background: #09121b; }
     .editor-board { display: grid; grid-template-columns: repeat(10, 13px); grid-template-rows: repeat(23, 13px); gap: 1px; touch-action: none; user-select: none; }
     .editor-cell { display:block; appearance:none; -webkit-appearance:none; width:13px; height:13px; min-width:13px; min-height:13px; margin:0; padding:0; border:1px solid #263747; border-radius:1px; background:#111b26; cursor:crosshair; pointer-events:auto; touch-action:none; user-select:none; }
     .editor-cell.filled { border-color: rgba(0,0,0,.25); }
     .editor-cell.active-mino { outline:2px solid #f4f7fa; outline-offset:-3px; }
     .editor-cell:focus-visible { outline:2px solid var(--accent); outline-offset:1px; z-index:1; }
-    .editor-side { min-width: 0; flex: 1; }
-    .editor-palette { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
-    .editor-color { height: 31px; min-width: 0; padding: 3px; border: 1px solid #34475c; border-radius: 7px; background: #101a26; color: var(--text); font-size: 10px; font-weight: 750; }
+    .editor-side { min-width: 0; flex: 1; max-width: 168px; }
+    .editor-palette { display: grid; grid-template-columns: repeat(4, 31px); gap: 5px; }
+    .editor-color { display:grid; place-items:center; width:31px; height:29px; min-width:0; padding:2px; border:1px solid #34475c; border-radius:7px; background:#101a26; color:var(--text); font-size:10px; font-weight:750; }
     .editor-color[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .editor-color[data-piece="I"] { color:#65d9e9; } .editor-color[data-piece="O"] { color:#f3d56e; } .editor-color[data-piece="T"] { color:#d38bf1; } .editor-color[data-piece="S"] { color:#77d59a; } .editor-color[data-piece="Z"] { color:#ed8383; } .editor-color[data-piece="L"] { color:#f2a66e; } .editor-color[data-piece="J"] { color:#83a9f0; } .editor-color[data-piece="X"] { color:#aab5c2; }
     .editor-tools { display:flex; align-items:center; gap:6px; margin-top:10px; flex-wrap:wrap; }
     .editor-status { margin-top:8px; min-height:16px; color:var(--muted); font-size:10px; line-height:1.4; }
     .editor-status.error { color:var(--danger); }
+    .fumen-input-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+    .fumen-input-head label { color:#d4dfeb; font-size:12px; font-weight:700; }
+    .editor-range { margin-top:11px; padding-top:10px; border-top:1px solid rgba(57,77,99,.35); }
+    .editor-range .inline-control { justify-content:space-between; }
+    .editor-range input { width:58px; text-align:center; padding:6px; }
+    .empty-cell-status { margin-top:7px; font-size:10px; line-height:1.45; color:var(--muted); }
+    .empty-cell-status.warning { color:var(--warning); }
+    .empty-cell-status.valid { color:var(--accent); }
+    .height-marker { position:absolute; left:7px; right:7px; height:0; z-index:5; pointer-events:none; border-top:2px solid #f2c477; filter:drop-shadow(0 0 2px rgba(0,0,0,.85)); }
+    .height-marker::before { content:""; position:absolute; left:-1px; top:-6px; width:0; height:0; border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:9px solid #f2c477; }
+    .height-marker-handle { position:absolute; left:-5px; top:-10px; width:18px; height:18px; border:1px solid #f2c477; border-radius:5px; background:#342a1b; cursor:ns-resize; pointer-events:auto; }
+    .height-marker-handle::after { content:"↕"; display:block; color:#ffe0a6; text-align:center; line-height:16px; font-size:11px; font-weight:800; }
     .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .run-actions .btn { min-height: 43px; }
     .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -140,10 +152,20 @@
     .metric-label { margin-top: 2px; color: var(--muted); font-size: 10px; }
     .result-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0; }
     .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; }
+    #solutionGrid { display:block; }
     .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; }
-    .solution-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 11px; }
+    .result-category { margin-top:16px; }
+    .result-category:first-child { margin-top:0; }
+    .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 9px; padding-bottom:8px; border-bottom:1px solid #2b4055; }
+    .result-category-title { margin:0; color:#e4edf6; font-size:13px; font-weight:800; }
+    .result-category-count { color:var(--muted); font-size:10px; }
+    .solution-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; }
     .solution-name { color: #dce7f2; font-size: 11px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
-    .solution-stats { color: var(--accent); font-size: 10px; white-space: nowrap; text-align: right; line-height: 1.5; }
+    .solution-stats { flex:0 0 auto; min-width:74px; text-align:right; line-height:1.25; }
+    .solution-probability { color:var(--accent); font-size:19px; font-weight:850; font-variant-numeric:tabular-nums; letter-spacing:-.04em; }
+    .coverage-track { width:100%; height:4px; margin-top:5px; overflow:hidden; border-radius:99px; background:#263747; }
+    .coverage-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,#278f89,#65d6c4); }
+    .solution-count { margin-top:4px; color:var(--muted); font-size:9px; white-space:nowrap; }
     .solution-preview-wrap { display:flex; align-items:center; justify-content:center; min-height:150px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
     .solution-board { display:grid; grid-template-columns:repeat(10,11px); grid-template-rows:repeat(23,11px); gap:1px; padding:5px; border:1px solid #2b3c50; border-radius:5px; background:#09121b; }
     .solution-cell { width:11px; height:11px; border:1px solid #263747; background:#111b26; }
@@ -163,13 +185,15 @@
     .results-modal { width:min(1120px,100%); max-height:calc(100vh - 40px); overflow:auto; }
     .results-modal > .card-head { position:sticky; top:0; z-index:2; background:#141e2b; }
     .results-modal > .card-body { overflow:visible; }
+    .abort-button { color:#ffc5c5; border-color:#78434b; background:#321f29; }
+    .abort-button:hover { background:#492530; }
     .modal h2 { font-size: 18px; margin: 0 0 8px; }
     .modal p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 16px; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .footer { color: #70849a; font-size: 10px; padding: 14px 3px 3px; text-align: center; }
     @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
     @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-board { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(23, 12px); } .editor-cell { width:12px;height:12px; } }
+    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 12px); grid-template-rows: repeat(23, 12px); } .editor-cell { width:12px;height:12px; } }
   </style>
 </head>
 <body>
@@ -180,7 +204,7 @@
     </div>
     <div class="top-actions">
       <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
-      <button class="btn subtle" id="viewResultsButton" disabled>View results</button>
+      <button class="btn subtle" id="viewResultsButton">View results</button>
       <button class="btn subtle" id="setupButton">Choose folder</button>
     </div>
   </header>
@@ -193,12 +217,10 @@
             <div><div class="eyebrow">01 / Board</div><h2 class="card-title">Starting field</h2></div>
           </div>
           <div class="card-body">
-            <div class="section-label"><label for="initialFumenInput">Initial Fumen code</label><span class="muted small">v115 · base</span></div>
-            <textarea class="field" id="initialFumenInput" spellcheck="false" placeholder="Paste a v115 Fumen code or a Fumen URL…">v115@9gB8HeC8EeF8BeH8CeC8JeAgH</textarea>
-            <div class="section-label" style="margin-top:12px"><label for="newFumenOutput">New Fumen code</label><button type="button" class="btn subtle" id="revertFumenButton" disabled>Revert to initial</button></div>
-            <textarea class="field" id="newFumenOutput" spellcheck="false" readonly aria-readonly="true" placeholder="Your edited Fumen code will appear here…"></textarea>
+            <div class="fumen-input-head"><label for="fumenCodeInput">Fumen code</label><button type="button" class="btn subtle" id="revertFumenButton" disabled>Revert to pasted version</button></div>
+            <textarea class="field" id="fumenCodeInput" spellcheck="false" placeholder="Paste a v115 Fumen code or a Fumen URL…">v115@9gB8HeC8EeF8BeH8CeC8JeAgH</textarea>
             <div class="native-editor" id="nativeEditor">
-              <div class="editor-board-wrap"><div class="editor-board" id="editorBoard" aria-label="Fumen field editor"></div></div>
+              <div class="editor-board-wrap" id="editorBoardWrap"><div class="editor-board" id="editorBoard" aria-label="Fumen field editor"></div><div class="height-marker" id="heightMarker" title="Drag the line up or down to set solver clear height"><button type="button" class="height-marker-handle" id="heightMarkerHandle" aria-label="Adjust maximum clear height" aria-valuemin="1" aria-valuemax="20" aria-valuenow="5"></button></div></div>
               <div class="editor-side">
                 <div class="section-label"><span>Paint</span><select class="field" id="editorPage" style="width:82px;padding:6px" title="Fumen page"></select></div>
                 <div class="editor-palette" id="editorPalette">
@@ -209,8 +231,12 @@
                   <button type="button" class="editor-color" data-piece="Z">Z</button>
                   <button type="button" class="editor-color" data-piece="L">L</button>
                   <button type="button" class="editor-color" data-piece="J">J</button>
-                  <button type="button" class="editor-color" data-piece="X">Gray</button>
-                  <button type="button" class="editor-color" data-piece="_">Erase</button>
+                  <button type="button" class="editor-color" data-piece="X" title="Gray">X</button>
+                </div>
+                <div class="editor-range">
+                  <div class="inline-control"><label for="clearLines">Maximum height / lines</label><input class="field" id="clearLines" type="number" min="1" max="20" step="1" value="5"></div>
+                  <div class="empty-cell-status" id="emptyCellStatus">Empty cells in highlighted area will be checked here.</div>
+                  <div class="help" style="margin-top:5px">Drag the yellow line, or use the number. Right-click and drag to erase; scroll over the board or palette to cycle paint colors.</div>
                 </div>
                 <div class="editor-status" id="editorStatus">Loading Fumen codec…</div>
               </div>
@@ -264,10 +290,7 @@
         <div class="card">
           <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
           <div class="card-body">
-            <div class="optional-grid">
-              <div class="piece-slot"><label for="clearLines" title="Number of lines the solver must clear.">Clear lines</label><input class="field" id="clearLines" type="number" min="1" max="20" value="5"></div>
-              <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
-            </div>
+            <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
               <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
               <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
@@ -290,7 +313,7 @@
         <section class="results-modal card" role="dialog" aria-modal="true" aria-labelledby="resultHeading">
           <div class="card-head">
             <div><div class="eyebrow">Results</div><h2 class="card-title" id="resultHeading">Path results</h2><div class="status-line" id="resultStatus"></div></div>
-            <div class="row"><button id="openOutputButton" class="btn subtle" disabled>Open output folder</button><button id="closeResultsButton" class="btn subtle" aria-label="Close results">Close</button></div>
+            <div class="row"><button id="abortSearchButton" class="btn abort-button hidden">Abort search</button><button id="openOutputButton" class="btn subtle" disabled>Open output folder</button><button id="closeResultsButton" class="btn subtle" aria-label="Close results">Close</button></div>
           </div>
           <div class="card-body" id="resultsBody">
             <div id="resultsContent">
@@ -298,7 +321,7 @@
                 <div class="tab-row" id="resultTabs"><button class="tab active" data-kind="minimal">Minimal</button><button class="tab" data-kind="unique">Unique</button></div>
               </div>
               <div class="result-summary" id="resultMetrics"></div>
-              <div class="result-tools"><span class="help" id="resultSubheading"></span><a class="all-link" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
+              <div class="result-tools"><span class="help" id="resultSubheading">No search has been run yet. This window can be opened at any time.</span><a class="all-link hidden" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
               <div class="result-grid" id="solutionGrid"></div>
               <button class="btn block subtle load-more hidden" id="loadMoreButton">Show more solutions</button>
               <details style="margin-top:16px"><summary>Solver console output</summary><pre class="console" id="consoleOutput"></pre></details>
@@ -345,7 +368,9 @@
       busy: false,
       hasResults: false,
       lastPattern: '',
-      lastCommand: ''
+      lastCommand: '',
+      activeRequestId: null,
+      abortRequested: false
     };
 
     const PIECE_CELLS = {
@@ -408,6 +433,15 @@
       }
       function close() { picker.classList.remove('open'); trigger.setAttribute('aria-expanded','false'); menu.hidden=true; }
       function choose(value) { select.value=value; select.dispatchEvent(new Event('change',{bubbles:true})); update(); close(); trigger.focus(); }
+      function cycleFromWheel(event) {
+        event.preventDefault();
+        const options = ['', ...PIECES];
+        const current = options.indexOf(select.value);
+        const step = event.deltaY > 0 ? 1 : -1;
+        choose(options[(Math.max(0,current) + step + options.length) % options.length]);
+      }
+      trigger.addEventListener('wheel',cycleFromWheel,{passive:false});
+      menu.addEventListener('wheel',cycleFromWheel,{passive:false});
       trigger.addEventListener('click',()=>{
         const open = !picker.classList.contains('open');
         closePiecePickers();
@@ -542,6 +576,46 @@
     let editorCodecReady = false;
     const EDITOR_HEIGHT = 23;
     const EDITOR_COLORS = {I:'#65d9e9',O:'#f3d56e',T:'#d38bf1',S:'#77d59a',Z:'#ed8383',L:'#f2a66e',J:'#83a9f0',X:'#9aa7b6'};
+    function getClearLineCount() {
+      const raw = Number($('clearLines')?.value || 5);
+      return Number.isFinite(raw) ? Math.max(1, Math.min(20, Math.round(raw))) : 5;
+    }
+    function setClearLineCount(value) {
+      $('clearLines').value = String(Math.max(1, Math.min(20, Math.round(value))));
+      updateClearLineInfo();
+    }
+    function getEditorRowStep() {
+      const style = window.getComputedStyle(editorBoard);
+      const firstRow = parseFloat(style.gridTemplateRows.split(' ')[0]) || 13;
+      const rowGap = parseFloat(style.rowGap || style.gap) || 1;
+      return firstRow + rowGap;
+    }
+    function updateClearLineInfo() {
+      const lineCount = getClearLineCount();
+      const marker = $('heightMarker');
+      const handle = $('heightMarkerHandle');
+      const rowStep = getEditorRowStep();
+      if (marker) marker.style.top = `${7 + (EDITOR_HEIGHT - lineCount) * rowStep - 1}px`;
+      if (handle) handle.setAttribute('aria-valuenow', String(lineCount));
+      const status = $('emptyCellStatus');
+      const page = editorPages && editorPages[editorPageIndex];
+      const field = page && page.field;
+      if (!status) return;
+      if (!field || typeof field.at !== 'function') {
+        status.className = 'empty-cell-status';
+        status.textContent = 'Load a Fumen to check empty cells in the highlighted area.';
+        return;
+      }
+      let occupied = 0;
+      for (let y = 0; y < lineCount; y++) {
+        for (let x = 0; x < 10; x++) if (pieceColorKey(field.at(x,y))) occupied++;
+      }
+      const empty = lineCount * 10 - occupied;
+      const valid = empty >= 0 && empty % 4 === 0;
+      status.className = `empty-cell-status ${valid ? 'valid' : 'warning'}`;
+      status.textContent = `Highlighted area: ${empty} empty cells${valid ? ' · divisible by 4' : ' · should be a multiple of 4'}`;
+      status.title = `${occupied} occupied + ${empty} empty = ${lineCount * 10} cells`;
+    }
     function setEditorStatus(message, error=false) {
       const el = $('editorStatus'); if (!el) return;
       el.textContent = message; el.classList.toggle('error', !!error);
@@ -594,24 +668,26 @@
       const operationLabel = page.operation ? ` · active ${page.operation.type}` : '';
       const commentLabel = page.comment ? ` · ${page.comment}` : '';
       setEditorStatus(`Page ${editorPageIndex+1} of ${editorPages.length}${operationLabel}${commentLabel}`);
+      updateClearLineInfo();
     }
     let editorBaseEncoded = '';
     let fumenInputTimer = null;
 
     function setNewFumenCode(code) {
-      $('newFumenOutput').value = code || '';
+      $('fumenCodeInput').value = code || '';
       $('revertFumenButton').disabled = !editorBaseEncoded || code === editorBaseEncoded;
       setRunButtons();
+      updateClearLineInfo();
     }
 
-    function loadEditorFromCode() {
+    function loadEditorFromCode(sourceCode = $('fumenCodeInput').value, preserveBase = false) {
       if (!editorCodecReady) return false;
       if (fumenInputTimer) {
         clearTimeout(fumenInputTimer);
         fumenInputTimer = null;
       }
       try {
-        const code = normalizeFumen($('initialFumenInput').value);
+        const code = normalizeFumen(sourceCode);
         const decodedPages = window.PCFinderFumenCodec.decoder.decode(code);
         if (!decodedPages || !decodedPages.length) throw new Error('The Fumen has no pages.');
         // tetris-fumen's decoded Page.field is a getter that returns a COPY.
@@ -633,16 +709,17 @@
         const canonical = window.PCFinderFumenCodec.encoder.encode(pages);
         editorPages = pages;
         editorPageIndex = 0;
-        editorBaseEncoded = canonical;
+        if (!preserveBase) editorBaseEncoded = canonical;
         setNewFumenCode(canonical);
         renderEditorBoard();
         return true;
       } catch (error) {
         editorPages = null;
-        editorBaseEncoded = '';
+        if (!preserveBase) editorBaseEncoded = '';
         $('editorBoard').replaceChildren();
         $('editorPage').innerHTML='<option value="0">—</option>';
         setNewFumenCode('');
+        updateClearLineInfo();
         setEditorStatus(error.message || 'Could not decode this Fumen.', true);
         return false;
       }
@@ -677,7 +754,7 @@
       cell.setAttribute('aria-label', cell.title);
     }
 
-    function paintEditorCell(cell) {
+    function paintEditorCell(cell, paintValue = editorPaint) {
       if (!editorPages || !cell || !cell.isConnected) return false;
       const x=Number(cell.dataset.x), y=Number(cell.dataset.y);
       if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 10 || y < 0 || y >= EDITOR_HEIGHT) return false;
@@ -689,14 +766,14 @@
       // Pass the editor's canonical Fumen symbols directly. In particular, use
       // 'X' for gray instead of translating it to the 'GRAY' alias: some deployed
       // tetris-fumen builds normalize reads to X but do not accept GRAY on set().
-      const value = editorPaint;
+      const value = paintValue;
       const next = pieceColorKey(value);
       const current = pieceColorKey(page.field.at(x,y));
       if (current === next) return false;
       try {
         page.field.set(x,y,value);
         const actual = pieceColorKey(page.field.at(x,y));
-        if (actual !== next) throw new Error(`The field did not accept the ${editorPaint} edit at (${x}, ${y}).`);
+        if (actual !== next) throw new Error(`The field did not accept the ${paintValue} edit at (${x}, ${y}).`);
         updateEditorCellVisual(cell, page);
         updateCodeFromEditor();
         return true;
@@ -706,9 +783,6 @@
       }
     }
 
-    // Keep the actual edit on pointerdown so the first click after pasting a
-    // new base cannot be swallowed by a pending decode replacing the grid
-    // between pointerdown and click. No preventDefault or pointer capture.
     const editorBoard = $('editorBoard');
     function getCurrentCellForEdit(clickedCell) {
       if (!clickedCell || !editorBoard.contains(clickedCell)) return null;
@@ -718,31 +792,108 @@
       if (!loadEditorFromCode()) return null;
       return editorBoard.querySelector(`.editor-cell[data-x="${x}"][data-y="${y}"]`);
     }
+    const PAINT_CYCLE = ['I','O','T','S','Z','L','J','X'];
+    function setEditorPaint(piece, announce=true) {
+      editorPaint = piece;
+      for (const option of $('editorPalette').querySelectorAll('[data-piece]')) option.setAttribute('aria-pressed',String(option.dataset.piece===editorPaint));
+      if (announce) setEditorStatus(`Paint tool: ${editorPaint === 'X' ? 'Gray' : editorPaint}`);
+    }
+    function cycleEditorPaint(delta) {
+      const current = PAINT_CYCLE.indexOf(editorPaint);
+      const index = (Math.max(0,current) + (delta > 0 ? 1 : -1) + PAINT_CYCLE.length) % PAINT_CYCLE.length;
+      setEditorPaint(PAINT_CYCLE[index]);
+    }
+    let activeEditorPointer = null;
+    let activeEditorButton = 0;
+    let lastPaintedCellKey = '';
+    function editCellFromPoint(clientX, clientY) {
+      const target = document.elementFromPoint(clientX, clientY);
+      const clickedCell = target && target.closest ? target.closest('.editor-cell') : null;
+      const cell = getCurrentCellForEdit(clickedCell);
+      if (!cell) return;
+      const key = `${cell.dataset.x},${cell.dataset.y}`;
+      if (key === lastPaintedCellKey) return;
+      lastPaintedCellKey = key;
+      paintEditorCell(cell, activeEditorButton === 2 ? '_' : editorPaint);
+    }
     editorBoard.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 && event.button !== 2) return;
       const clickedCell = event.target && event.target.closest ? event.target.closest('.editor-cell') : null;
       const cell = getCurrentCellForEdit(clickedCell);
-      if (cell) paintEditorCell(cell);
+      if (!cell) return;
+      activeEditorPointer = event.pointerId;
+      activeEditorButton = event.button;
+      lastPaintedCellKey = '';
+      event.preventDefault();
+      editCellFromPoint(event.clientX, event.clientY);
     });
-    // Native click remains available for keyboard activation. For mouse/touch,
-    // the preceding pointerdown has already edited the cell; paint is idempotent.
+    editorBoard.addEventListener('contextmenu', event => event.preventDefault());
+    document.addEventListener('pointermove', event => {
+      if (activeEditorPointer !== event.pointerId) return;
+      editCellFromPoint(event.clientX, event.clientY);
+    });
+    document.addEventListener('pointerup', event => {
+      if (activeEditorPointer === event.pointerId) {
+        activeEditorPointer = null;
+        lastPaintedCellKey = '';
+      }
+    });
+    document.addEventListener('pointercancel', event => {
+      if (activeEditorPointer === event.pointerId) { activeEditorPointer = null; lastPaintedCellKey = ''; }
+    });
+    // Keep keyboard activation available; mouse/touch gestures are handled above.
     editorBoard.addEventListener('click', event => {
+      if (event.detail !== 0) return;
       const clickedCell = event.target && event.target.closest ? event.target.closest('.editor-cell') : null;
       const cell = getCurrentCellForEdit(clickedCell);
       if (cell) paintEditorCell(cell);
     });
+    editorBoard.addEventListener('wheel', event => {
+      event.preventDefault();
+      cycleEditorPaint(event.deltaY);
+    }, {passive:false});
+
+    let heightPointerId = null;
+    const heightMarkerHandle = $('heightMarkerHandle');
+    function updateHeightFromPointer(clientY) {
+      const rect = editorBoard.getBoundingClientRect();
+      const rowsAboveBottom = Math.round((rect.bottom - clientY) / getEditorRowStep());
+      setClearLineCount(rowsAboveBottom);
+    }
+    heightMarkerHandle.addEventListener('pointerdown', event => {
+      heightPointerId = event.pointerId;
+      event.preventDefault();
+      updateHeightFromPointer(event.clientY);
+    });
+    document.addEventListener('pointermove', event => {
+      if (heightPointerId === event.pointerId) updateHeightFromPointer(event.clientY);
+    });
+    document.addEventListener('pointerup', event => {
+      if (heightPointerId === event.pointerId) heightPointerId = null;
+    });
+    document.addEventListener('pointercancel', event => {
+      if (heightPointerId === event.pointerId) heightPointerId = null;
+    });
+    heightMarkerHandle.addEventListener('keydown', event => {
+      if (event.key === 'ArrowUp' || event.key === 'ArrowRight') { event.preventDefault(); setClearLineCount(getClearLineCount()+1); }
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') { event.preventDefault(); setClearLineCount(getClearLineCount()-1); }
+    });
+    $('clearLines').addEventListener('input', updateClearLineInfo);
+    $('clearLines').addEventListener('change', updateClearLineInfo);
 
     function revertEditorToInitial() {
-      const loaded = loadEditorFromCode();
-      if (loaded) setEditorStatus('Reverted to the initial Fumen code.');
+      if (!editorBaseEncoded) return;
+      const loaded = loadEditorFromCode(editorBaseEncoded, true);
+      if (loaded) setEditorStatus('Restored the originally pasted Fumen.');
     }
 
     $('editorPalette').addEventListener('click', event => {
       const button=event.target.closest('[data-piece]'); if (!button) return;
-      editorPaint=button.dataset.piece;
-      for (const option of $('editorPalette').querySelectorAll('[data-piece]')) option.setAttribute('aria-pressed',String(option===button));
-      setEditorStatus(`Paint tool: ${editorPaint === '_' ? 'Erase' : editorPaint === 'X' ? 'Gray' : editorPaint}`);
+      setEditorPaint(button.dataset.piece);
     });
+    $('editorPalette').addEventListener('wheel', event => {
+      event.preventDefault(); cycleEditorPaint(event.deltaY);
+    }, {passive:false});
     $('editorPage').addEventListener('change', () => {
       if (!editorPages) return;
       editorPageIndex=Math.max(0,Math.min(editorPages.length-1,Number($('editorPage').value)||0));
@@ -753,10 +904,10 @@
       if (loadEditorFromCode()) setEditorStatus('Click a cell to paint. The new Fumen code updates immediately.');
     });
     window.addEventListener('pcfinder-fumen-codec-error', () => setEditorStatus('Fumen codec could not load. Check your internet connection.', true));
-    $('initialFumenInput').addEventListener('input', () => {
+    $('fumenCodeInput').addEventListener('input', () => {
       if (!editorCodecReady) return;
       clearTimeout(fumenInputTimer);
-      fumenInputTimer = setTimeout(loadEditorFromCode, 250);
+      fumenInputTimer = setTimeout(() => loadEditorFromCode(), 250);
     });
     $('revertFumenButton').addEventListener('click', revertEditorToInitial);
 
@@ -819,6 +970,9 @@
       state.busy = busy;
       $('pathButton').disabled = busy;
       $('percentButton').disabled = busy;
+      $('abortSearchButton').classList.toggle('hidden', !busy);
+      $('abortSearchButton').disabled = false;
+      $('abortSearchButton').textContent = 'Abort search';
       if (busy) {
         $('pathButton').innerHTML = mode === 'path' ? '<span class="spinner"></span><span>Searching…</span>' : '<span>Find solutions</span>';
         $('percentButton').innerHTML = mode === 'percent' ? '<span class="spinner"></span><span>Calculating…</span>' : 'Calculate probability';
@@ -831,7 +985,7 @@
 
     function setRunButtons() {
       const patternOk = !!state.lastPattern;
-      const fumenOk = !!$('newFumenOutput').value.trim();
+      const fumenOk = !!$('fumenCodeInput').value.trim();
       $('pathButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
       $('percentButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
     }
@@ -842,7 +996,7 @@
     }
 
     function updateViewResultsButton() {
-      $('viewResultsButton').disabled = !state.hasResults || state.busy;
+      $('viewResultsButton').disabled = false;
     }
 
     async function runSolver(mode) {
@@ -850,7 +1004,7 @@
       const pattern = makePattern();
       if (pattern.error) { updatePattern(); return; }
       let tetfu;
-      try { tetfu = normalizeFumen($('newFumenOutput').value); }
+      try { tetfu = normalizeFumen($('fumenCodeInput').value); }
       catch (err) { alert(err.message); return; }
       const clearLines = Number($('clearLines').value);
       const threads = Number($('threads').value);
@@ -859,7 +1013,8 @@
       if (!Number.isInteger(threads) || threads < 1 || threads > 64) { alert('Threads must be between 1 and 64.'); return; }
       if (!Number.isInteger(treeDepth) || treeDepth < 1 || treeDepth > 20) { alert('Tree depth must be between 1 and 20.'); return; }
       setBusy(true, mode);
-      state.hasResults = false;
+      state.activeRequestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      state.abortRequested = false;
       updateViewResultsButton();
       $('percentCard').style.display = 'none';
       $('resultHeading').textContent = mode === 'path' ? 'Searching for PC placements…' : 'Calculating probability…';
@@ -871,7 +1026,7 @@
       $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nClear lines: ${clearLines}\nPatterns: ${pattern.pattern}`;
       try {
         const payload = {
-          mode, tetfu, pattern: pattern.pattern,
+          mode, tetfu, pattern: pattern.pattern, requestId: state.activeRequestId,
           clearLines, threads, treeDepth,
           hold: $('allowHold').checked ? 'use' : 'avoid',
           drop: $('dropMode').value
@@ -881,8 +1036,19 @@
         });
         state.latestRunId = result.runId;
         state.latestOutputFolder = result.outputFolder;
-        $('openOutputButton').disabled = false;
-        $('consoleOutput').textContent = result.console || '(No console output returned.)';
+        $('openOutputButton').disabled = !result.runId;
+        $('consoleOutput').textContent = result.console || (result.cancelled ? '(Search aborted.)' : '(No console output returned.)');
+        if (result.cancelled) {
+          $('resultHeading').textContent = 'Search aborted';
+          $('resultStatus').textContent = `Stopped by request after ${result.elapsedMs} ms`;
+          $('resultSubheading').textContent = 'The running Solution Finder process was terminated.';
+          $('resultMetrics').innerHTML = '';
+          $('solutionGrid').replaceChildren();
+          $('resultTabs').classList.add('hidden');
+          $('percentCard').style.display = 'none';
+          state.hasResults = true;
+          return;
+        }
         $('runDetails').textContent = `Command: ${result.command}\nPattern: ${pattern.pattern}\nOutput: ${result.outputFolder}\nExit code: ${result.exitCode}`;
         if (mode === 'path') {
           state.parsed.minimal = result.minimalAvailable ? await loadPathHtml(result.runId, 'minimal') : null;
@@ -915,7 +1081,28 @@
         state.hasResults = true;
       } finally {
         setBusy(false);
+        state.activeRequestId = null;
+        state.abortRequested = false;
         updateViewResultsButton();
+      }
+    }
+
+    async function abortCurrentSearch() {
+      if (!state.busy || !state.activeRequestId || state.abortRequested) return;
+      state.abortRequested = true;
+      $('abortSearchButton').disabled = true;
+      $('abortSearchButton').textContent = 'Aborting…';
+      try {
+        await api('/api/cancel', {
+          method:'POST',
+          headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+          body:new URLSearchParams({requestId:state.activeRequestId}).toString()
+        });
+      } catch (error) {
+        state.abortRequested = false;
+        $('abortSearchButton').disabled = false;
+        $('abortSearchButton').textContent = 'Abort search';
+        $('resultStatus').textContent = `Could not abort the search: ${error.message}`;
       }
     }
 
@@ -924,29 +1111,90 @@
       return parsePathHtml(html, kind);
     }
 
+    function classifyPathGroup(text) {
+      const value = String(text || '').toLowerCase();
+      if (/no\s+line\s+erasure|ライン消去なし|ライン消去無し/.test(value)) return { key:'no-clear', title:'No line clear' };
+      if (/with\s+line\s+erasure|line\s+erasure|ライン消去あり|ライン消去有り/.test(value)) return { key:'with-clear', title:'With line clear' };
+      return null;
+    }
+
     function parsePathHtml(html, kind) {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const header = doc.querySelector('header');
-      const headerText = header ? header.textContent.replace(/\s+/g, ' ').trim() : '';
-      const allAnchor = header ? [...header.querySelectorAll('a[href]')].find(a => /all solutions/i.test(a.textContent)) || header.querySelector('a[href]') : null;
-      const sections = [];
-      for (const section of doc.querySelectorAll('section')) {
-        const title = section.querySelector('h2')?.textContent.trim() || section.id || 'Solutions';
-        const results = [];
-        for (const div of section.querySelectorAll(':scope > div')) {
-          const anchor = div.querySelector('a[href]');
-          if (!anchor) continue;
-          const href = anchor.getAttribute('href') || '';
-          if (!href.includes('v115@') && !href.toLowerCase().includes('fumen')) continue;
-          const text = div.textContent.replace(/\s+/g, ' ').trim();
-          const percent = text.match(/\/\s*([0-9]+(?:\.[0-9]+)?)\s*%/);
-          const count = text.match(/\[(\d+)\]/);
-          results.push({ href, description: anchor.textContent.trim(), percent: percent ? percent[1] + '%' : '', count: count ? count[1] : '' });
+      const headerText = header ? header.textContent.replace(/\s+/g, ' ').trim() : (doc.body?.textContent || '').replace(/\s+/g, ' ').trim().slice(0,180);
+      const allAnchor = [...doc.querySelectorAll('a[href]')].find(a => /all solutions|すべての解|全解/i.test(a.textContent)) || null;
+      const groupMap = new Map();
+      let activeGroup = { key:'solutions', title:'Solutions', results:[] };
+      groupMap.set(activeGroup.key, activeGroup);
+
+      // Solution Finder's generated HTML is heading-oriented rather than
+      // section-oriented: solution links follow Japanese/English group titles.
+      // Walk headings and Fumen anchors in document order to preserve grouping.
+      const nodes = [...doc.body.querySelectorAll('h1,h2,h3,h4,h5,h6,a[href]')];
+      for (const node of nodes) {
+        if (/^H[1-6]$/.test(node.tagName)) {
+          const group = classifyPathGroup(node.textContent);
+          if (group) {
+            activeGroup = groupMap.get(group.key) || { ...group, results:[] };
+            groupMap.set(group.key, activeGroup);
+          }
+          continue;
         }
-        if (results.length) sections.push({ title, results });
+        const href = node.getAttribute('href') || '';
+        if (!/v115@/i.test(href) && !/fumen/i.test(href)) continue;
+        if (/all solutions|すべての解|全解/i.test(node.textContent)) continue;
+        let row = node.parentElement || node;
+        let rowText = node.textContent || '';
+        for (let parent = node.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
+          const fumenLinks = [...parent.querySelectorAll('a[href]')].filter(link => /v115@/i.test(link.getAttribute('href') || '') || /fumen/i.test(link.getAttribute('href') || ''));
+          const candidateText = (parent.textContent || '').replace(/\s+/g, ' ').trim();
+          if (fumenLinks.length === 1 && /[0-9]+(?:\.[0-9]+)?\s*%/.test(candidateText)) { row = parent; rowText = candidateText; break; }
+          if (fumenLinks.length > 1) break;
+        }
+        const text = (rowText || row.textContent || node.textContent).replace(/\s+/g, ' ').trim();
+        const percent = text.match(/(?:\/\s*|^)([0-9]+(?:\.[0-9]+)?)\s*%/);
+        const count = text.match(/\[([\d,]+)\]/);
+        activeGroup.results.push({
+          href,
+          description: node.textContent.trim() || 'Solution',
+          percent: percent ? `${percent[1]}%` : '',
+          probability: percent ? Number(percent[1]) : -1,
+          count: count ? count[1].replace(/,/g, '') : ''
+        });
       }
-      const total = headerText.match(/(\d+)\s+solutions/i);
-      return { kind, headerText, total: total ? Number(total[1]) : sections.reduce((n,s)=>n+s.results.length,0), allHref: allAnchor?.getAttribute('href') || '', sections, results: sections.flatMap(s => s.results) };
+
+      // Compatibility fallback for output variants that wrap each group in
+      // a <section> without explicit headings.
+      if ([...groupMap.values()].every(group => !group.results.length)) {
+        for (const section of doc.querySelectorAll('section')) {
+          const group = classifyPathGroup(section.textContent) || { key:section.id || 'solutions', title:section.querySelector('h2')?.textContent.trim() || 'Solutions' };
+          const target = groupMap.get(group.key) || { ...group, results:[] };
+          for (const anchor of section.querySelectorAll('a[href]')) {
+            const href = anchor.getAttribute('href') || '';
+            if (!/v115@/i.test(href) && !/fumen/i.test(href)) continue;
+            const row = anchor.closest('li, tr, p, div') || anchor.parentElement || anchor;
+            const text = (row.textContent || anchor.textContent).replace(/\s+/g,' ').trim();
+            const percent = text.match(/(?:\/\s*|^)([0-9]+(?:\.[0-9]+)?)\s*%/);
+            const count = text.match(/\[([\d,]+)\]/);
+            target.results.push({ href, description:anchor.textContent.trim() || 'Solution', percent:percent ? `${percent[1]}%` : '', probability:percent ? Number(percent[1]) : -1, count:count ? count[1].replace(/,/g, '') : '' });
+          }
+          if (target.results.length) groupMap.set(group.key, target);
+        }
+      }
+
+      const sections = [...groupMap.values()].filter(group => group.results.length);
+      for (const group of sections) {
+        group.results.sort((a,b) => (b.probability - a.probability) || ((Number(b.count)||0) - (Number(a.count)||0)));
+      }
+      const totalMatch = headerText.match(/([\d,]+)\s+solutions/i);
+      const sequenceMatch = headerText.match(/\[?([\d,]+)\s+input\s+sequences?\]?/i);
+      const results = sections.flatMap(group => group.results);
+      return {
+        kind, headerText,
+        total: totalMatch ? Number(totalMatch[1].replace(/,/g, '')) : results.length,
+        inputSequences: sequenceMatch ? Number(sequenceMatch[1].replace(/,/g, '')) : null,
+        allHref: allAnchor?.getAttribute('href') || '', sections, results
+      };
     }
 
     function fumenViewerUrl(href) {
@@ -1014,57 +1262,88 @@
     function renderPathResults() {
       const data = state.parsed[state.kind];
       showResultArea();
+      const grid = $('solutionGrid');
+      grid.replaceChildren();
       if (!data) {
-        $('solutionGrid').textContent = 'This result type was not generated.';
         $('resultMetrics').innerHTML = '';
         $('allSolutionsLink').classList.add('hidden');
-        $('resultSubheading').textContent = 'No file was found for this output type.';
+        $('resultSubheading').textContent = 'No HTML result file was found for this result type. Check the solver console.';
+        $('loadMoreButton').classList.add('hidden');
         return;
       }
+      const noClear = data.sections.find(group => group.key === 'no-clear');
+      const withClear = data.sections.find(group => group.key === 'with-clear');
+      const topProbability = data.results.reduce((max,r)=>Math.max(max,r.probability ?? -1),-1);
       $('resultMetrics').innerHTML = `
-        <div class="metric"><div class="metric-value">${data.total}</div><div class="metric-label">${state.kind} solutions</div></div>
-        <div class="metric"><div class="metric-value">${data.results.length}</div><div class="metric-label">Rendered results</div></div>
-        <div class="metric"><div class="metric-value">${data.sections.length}</div><div class="metric-label">Result groups</div></div>`;
-      $('resultSubheading').textContent = data.headerText || `${data.results.length} ${state.kind} results`;
+        <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">${state.kind} solutions</div></div>
+        <div class="metric"><div class="metric-value">${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'}</div><div class="metric-label">Queues checked</div></div>
+        <div class="metric"><div class="metric-value">${(noClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">Without line clears</div></div>
+        <div class="metric"><div class="metric-value">${(withClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">With line clears</div></div>
+        <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+      $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       if (data.allHref) {
         $('allSolutionsLink').href = fumenViewerUrl(data.allHref);
         $('allSolutionsLink').classList.remove('hidden');
       } else $('allSolutionsLink').classList.add('hidden');
 
-      // Sort a copy of results by probability (descending) before slicing
-      const sortedResults = [...data.results].sort((a, b) => {
-        const probA = parseFloat(a.percent) || 0;
-        const probB = parseFloat(b.percent) || 0;
-        return probB - probA;
-      });
-
-      const flat = sortedResults.slice(0, state.visibleLimit);
-      const grid = $('solutionGrid');
-      grid.replaceChildren();
-      flat.forEach((r, i) => {
-        const src = fumenViewerUrl(r.href);
-        const article = document.createElement('article');
-        article.className = 'solution-card';
-        const top = document.createElement('div');
-        top.className = 'solution-top';
-        const name = document.createElement('div');
-        name.className = 'solution-name';
-        name.textContent = r.description || `Solution ${i+1}`;
-        const stats = document.createElement('div');
-        stats.className = 'solution-stats';
-        stats.textContent = [r.percent, r.count ? `[${r.count}]` : ''].filter(Boolean).join('\n');
-        top.append(name, stats);
-        article.append(top, renderSolutionBoard(extractFumenCode(r.href)));
-        const foot = document.createElement('div');
-        foot.className = 'solution-foot';
-        const label = document.createElement('span'); label.textContent = `Solution ${i+1}`;
-        const link = document.createElement('a'); link.href = src; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open Fumen';
-        foot.append(label, link);
-        article.append(foot);
-        grid.append(article);
-      });
-      $('loadMoreButton').classList.toggle('hidden', sortedResults.length <= state.visibleLimit);
-      $('loadMoreButton').textContent = `Show more (${Math.min(12, sortedResults.length - state.visibleLimit)} of ${sortedResults.length - state.visibleLimit} remaining)`;
+      let anyMore = false;
+      for (const group of data.sections) {
+        const category = document.createElement('section');
+        category.className = 'result-category';
+        const head = document.createElement('div');
+        head.className = 'result-category-head';
+        const title = document.createElement('h3');
+        title.className = 'result-category-title';
+        title.textContent = group.title;
+        const count = document.createElement('span');
+        count.className = 'result-category-count';
+        count.textContent = `${group.results.length.toLocaleString()} solutions`;
+        head.append(title,count);
+        category.append(head);
+        const cards = document.createElement('div');
+        cards.className = 'result-grid';
+        const visible = group.results.slice(0,state.visibleLimit);
+        if (group.results.length > state.visibleLimit) anyMore = true;
+        visible.forEach((r, i) => {
+          const article = document.createElement('article');
+          article.className = 'solution-card';
+          const top = document.createElement('div');
+          top.className = 'solution-top';
+          const name = document.createElement('div');
+          name.className = 'solution-name';
+          name.textContent = r.description || `Solution ${i+1}`;
+          const stats = document.createElement('div');
+          stats.className = 'solution-stats';
+          const probability = document.createElement('div');
+          probability.className = 'solution-probability';
+          probability.textContent = r.percent || '—';
+          probability.title = 'Share of all checked queues covered by this solution (cov%)';
+          const coverageTrack = document.createElement('div');
+          coverageTrack.className = 'coverage-track';
+          const coverageFill = document.createElement('div');
+          coverageFill.className = 'coverage-fill';
+          coverageFill.style.width = `${r.probability >= 0 ? Math.max(0,Math.min(100,r.probability)) : 0}%`;
+          coverageTrack.append(coverageFill);
+          const sequenceCount = document.createElement('div');
+          sequenceCount.className = 'solution-count';
+          sequenceCount.textContent = r.count ? `${Number(r.count).toLocaleString()} / ${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'} queues` : 'Coverage count unavailable';
+          sequenceCount.title = 'Successful queues / total queues checked (cov#)';
+          stats.append(probability,coverageTrack,sequenceCount);
+          top.append(name,stats);
+          article.append(top,renderSolutionBoard(extractFumenCode(r.href)));
+          const foot = document.createElement('div');
+          foot.className = 'solution-foot';
+          const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
+          const link = document.createElement('a'); link.href = fumenViewerUrl(r.href); link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open Fumen';
+          foot.append(rank,link);
+          article.append(foot);
+          cards.append(article);
+        });
+        category.append(cards);
+        grid.append(category);
+      }
+      $('loadMoreButton').classList.toggle('hidden', !anyMore);
+      $('loadMoreButton').textContent = 'Show more results';
     }
 
     function extractPercentMetric(text) {
@@ -1086,13 +1365,12 @@
         updatePattern();
       }
     });
-    for (const id of ['clearLines','threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
+    for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
     $('pathButton').addEventListener('click', () => runSolver('path'));
     $('percentButton').addEventListener('click', () => runSolver('percent'));
     $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
-    $('viewResultsButton').addEventListener('click', () => {
-      if (state.hasResults) showResultArea();
-    });
+    $('viewResultsButton').addEventListener('click', () => showResultArea());
+    $('abortSearchButton').addEventListener('click', abortCurrentSearch);
     $('closeResultsButton').addEventListener('click', () => $('resultsModal').classList.add('hidden'));
     $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) $('resultsModal').classList.add('hidden'); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') $('resultsModal').classList.add('hidden'); });
