@@ -116,7 +116,7 @@
     .editor-board { display: grid; grid-template-columns: repeat(10, 13px); grid-template-rows: repeat(23, 13px); gap: 1px; touch-action: none; user-select: none; }
     .editor-cell { display:block; appearance:none; -webkit-appearance:none; width:13px; height:13px; min-width:13px; min-height:13px; margin:0; padding:0; border:1px solid #263747; border-radius:1px; background:#111b26; cursor:crosshair; pointer-events:auto; touch-action:none; user-select:none; }
     .editor-cell.filled { border-color: rgba(0,0,0,.25); }
-    .editor-cell.active-mino { outline:1px solid #f4f7fa; outline-offset:-2px; }
+    .editor-cell.active-mino { outline:2px solid #f4f7fa; outline-offset:-3px; }
     .editor-cell:focus-visible { outline:2px solid var(--accent); outline-offset:1px; z-index:1; }
     .editor-side { min-width: 0; flex: 1; }
     .editor-palette { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
@@ -191,11 +191,12 @@
         <div class="card">
           <div class="card-head">
             <div><div class="eyebrow">01 / Board</div><h2 class="card-title">Starting field</h2></div>
-            <button class="btn subtle" id="clearFumenButton">Clear</button>
           </div>
           <div class="card-body">
-            <div class="section-label"><label for="fumenInput" title="Paste a v115 Fumen code or URL. The grid editor below updates this code as you paint.">Fumen code</label><span class="muted small">v115</span></div>
-            <textarea class="field" id="fumenInput" spellcheck="false" placeholder="Paste a v115 Fumen code or a Fumen URL…">v115@9gB8HeC8EeF8BeH8CeC8JeAgH</textarea>
+            <div class="section-label"><label for="initialFumenInput">Initial Fumen code</label><span class="muted small">v115 · base</span></div>
+            <textarea class="field" id="initialFumenInput" spellcheck="false" placeholder="Paste a v115 Fumen code or a Fumen URL…">v115@9gB8HeC8EeF8BeH8CeC8JeAgH</textarea>
+            <div class="section-label" style="margin-top:12px"><label for="newFumenOutput">New Fumen code</label><button type="button" class="btn subtle" id="revertFumenButton" disabled>Revert to initial</button></div>
+            <textarea class="field" id="newFumenOutput" spellcheck="false" readonly aria-readonly="true" placeholder="Your edited Fumen code will appear here…"></textarea>
             <div class="native-editor" id="nativeEditor">
               <div class="editor-board-wrap"><div class="editor-board" id="editorBoard" aria-label="Fumen field editor"></div></div>
               <div class="editor-side">
@@ -211,7 +212,6 @@
                   <button type="button" class="editor-color" data-piece="X">Gray</button>
                   <button type="button" class="editor-color" data-piece="_">Erase</button>
                 </div>
-                <div class="editor-tools"><button type="button" class="btn subtle" id="loadEditorButton">Load code</button><button type="button" class="btn subtle" id="clearEditorButton">Clear field</button></div>
                 <div class="editor-status" id="editorStatus">Loading Fumen codec…</div>
               </div>
             </div>
@@ -571,20 +571,15 @@
           cell.type='button'; cell.className='editor-cell';
           const settledKey = pieceColorKey(field.at(x,y));
           const isActive = !!activeType && activeCells.has(`${x},${y}`);
-          const key = isActive ? pieceColorKey(activeType) : settledKey;
           cell.dataset.piece = settledKey || '_';
-          if (key) {
-            cell.style.background = EDITOR_COLORS[key] || '#9aa7b6';
+          if (settledKey) {
+            cell.style.background = EDITOR_COLORS[settledKey] || '#9aa7b6';
             cell.classList.add('filled');
           }
           if (isActive) cell.classList.add('active-mino');
           cell.dataset.x=String(x); cell.dataset.y=String(y);
           cell.title=`x ${x}, y ${y}: ${isActive ? `active ${activeType}` : (settledKey || 'empty')}`;
           cell.setAttribute('aria-label',cell.title);
-          // Use the browser's ordinary click event for each editable cell.
-          // This avoids pointer capture and keeps the interaction independent
-          // of grid re-rendering or pointer-event retargeting.
-          cell.addEventListener('click', () => paintEditorCell(cell));
           fragment.append(cell);
         }
       }
@@ -600,30 +595,71 @@
       const commentLabel = page.comment ? ` · ${page.comment}` : '';
       setEditorStatus(`Page ${editorPageIndex+1} of ${editorPages.length}${operationLabel}${commentLabel}`);
     }
+    let editorBaseEncoded = '';
+    let fumenInputTimer = null;
+
+    function setNewFumenCode(code) {
+      $('newFumenOutput').value = code || '';
+      $('revertFumenButton').disabled = !editorBaseEncoded || code === editorBaseEncoded;
+      setRunButtons();
+    }
+
     function loadEditorFromCode() {
-      if (!editorCodecReady) return;
+      if (!editorCodecReady) return false;
+      if (fumenInputTimer) {
+        clearTimeout(fumenInputTimer);
+        fumenInputTimer = null;
+      }
       try {
-        const code = normalizeFumen($('fumenInput').value);
-        editorPages = window.PCFinderFumenCodec.decoder.decode(code);
-        if (!editorPages.length) throw new Error('The Fumen has no pages.');
+        const code = normalizeFumen($('initialFumenInput').value);
+        const decodedPages = window.PCFinderFumenCodec.decoder.decode(code);
+        if (!decodedPages || !decodedPages.length) throw new Error('The Fumen has no pages.');
+        // tetris-fumen's decoded Page.field is a getter that returns a COPY.
+        // Mutating page.field.set(...) therefore edits a temporary Field and
+        // the next page.field read returns the untouched original. Shadow the
+        // getter with one persistent Field instance per page while inheriting
+        // the decoded Page's metadata and methods (including mino()). The
+        // encoder accepts these Page-shaped objects and reads their own field.
+        const pages = decodedPages.map(page => {
+          const editablePage = Object.create(page);
+          Object.defineProperty(editablePage, 'field', {
+            value: page.field,
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+          return editablePage;
+        });
+        const canonical = window.PCFinderFumenCodec.encoder.encode(pages);
+        editorPages = pages;
         editorPageIndex = 0;
+        editorBaseEncoded = canonical;
+        setNewFumenCode(canonical);
         renderEditorBoard();
+        return true;
       } catch (error) {
         editorPages = null;
+        editorBaseEncoded = '';
         $('editorBoard').replaceChildren();
         $('editorPage').innerHTML='<option value="0">—</option>';
+        setNewFumenCode('');
         setEditorStatus(error.message || 'Could not decode this Fumen.', true);
+        return false;
       }
     }
+
     function updateCodeFromEditor() {
       if (!editorCodecReady || !editorPages) return;
       try {
         const code = window.PCFinderFumenCodec.encoder.encode(editorPages);
-        $('fumenInput').value = code;
+        setNewFumenCode(code);
         updatePattern();
         setEditorStatus(`Updated Fumen code · page ${editorPageIndex+1}/${editorPages.length}`);
-      } catch (error) { setEditorStatus(error.message || 'Could not encode Fumen.', true); }
+      } catch (error) {
+        setEditorStatus(error.message || 'Could not encode Fumen.', true);
+      }
     }
+
     function updateEditorCellVisual(cell, page) {
       if (!cell || !page) return;
       const x=Number(cell.dataset.x), y=Number(cell.dataset.y);
@@ -631,77 +667,76 @@
       const activeCells = operationCellKeys(page);
       const activeType = page.operation && page.operation.type;
       const isActive = !!activeType && activeCells.has(`${x},${y}`);
-      const shownKey = isActive ? pieceColorKey(activeType) : settledKey;
+      // Settled cells always determine the fill colour. The active operation is
+      // an independent outline, so painting underneath it remains visible.
       cell.dataset.piece = settledKey || '_';
-      cell.style.background = shownKey ? (EDITOR_COLORS[shownKey] || '#9aa7b6') : '#111b26';
-      cell.classList.toggle('filled', !!shownKey);
+      cell.style.background = settledKey ? (EDITOR_COLORS[settledKey] || '#9aa7b6') : '#111b26';
+      cell.classList.toggle('filled', !!settledKey);
       cell.classList.toggle('active-mino', isActive);
-      cell.title = `x ${x}, y ${y}: ${isActive ? `active ${activeType}` : (settledKey || 'empty')}`;
+      cell.title = `x ${x}, y ${y}: ${isActive ? `active ${activeType}; ` : ''}${settledKey || 'empty'}`;
       cell.setAttribute('aria-label', cell.title);
     }
-    let editorPendingEncode = false;
-    function flushEditorChanges() {
-      if (!editorPendingEncode) return;
-      editorPendingEncode = false;
-      updateCodeFromEditor();
-    }
-    function paintEditorCell(cell, deferEncode=false) {
+
+    function paintEditorCell(cell) {
       if (!editorPages || !cell || !cell.isConnected) return false;
       const x=Number(cell.dataset.x), y=Number(cell.dataset.y);
       if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 10 || y < 0 || y >= EDITOR_HEIGHT) return false;
       const page = editorPages[editorPageIndex];
-      if (!page || !page.field) return false;
-      const value = editorPaint === 'X' ? 'GRAY' : editorPaint === '_' ? 'EMPTY' : editorPaint;
-      const current = pieceColorKey(page.field.at(x,y));
+      if (!page || !page.field || typeof page.field.set !== 'function' || typeof page.field.at !== 'function') {
+        setEditorStatus('This Fumen page has no editable field.', true);
+        return false;
+      }
+      // Pass the editor's canonical Fumen symbols directly. In particular, use
+      // 'X' for gray instead of translating it to the 'GRAY' alias: some deployed
+      // tetris-fumen builds normalize reads to X but do not accept GRAY on set().
+      const value = editorPaint;
       const next = pieceColorKey(value);
-      // Avoid redundant writes/encoding for cells already in the selected state.
+      const current = pieceColorKey(page.field.at(x,y));
       if (current === next) return false;
-      page.field.set(x,y,value);
-      // Only this cell's presentation is updated; the grid is never replaced
-      // while a mouse gesture is in progress.
-      updateEditorCellVisual(cell, page);
-      if (deferEncode) editorPendingEncode = true;
-      else updateCodeFromEditor();
-      return true;
+      try {
+        page.field.set(x,y,value);
+        const actual = pieceColorKey(page.field.at(x,y));
+        if (actual !== next) throw new Error(`The field did not accept the ${editorPaint} edit at (${x}, ${y}).`);
+        updateEditorCellVisual(cell, page);
+        updateCodeFromEditor();
+        return true;
+      } catch (error) {
+        setEditorStatus(error.message || 'Could not edit this cell.', true);
+        return false;
+      }
     }
 
-    // Plain mouse events are intentional here: they preserve normal browser
-    // click behaviour and avoid pointer-capture retargeting. A click commits
-    // immediately; a drag paints each entered cell and encodes once on release.
+    // Keep the actual edit on pointerdown so the first click after pasting a
+    // new base cannot be swallowed by a pending decode replacing the grid
+    // between pointerdown and click. No preventDefault or pointer capture.
     const editorBoard = $('editorBoard');
-    let editorMousePainting = false;
-    let editorLastMouseCell = null;
-    editorBoard.addEventListener('mousedown', event => {
-      if (event.button !== 0) return;
-      const cell = event.target.closest && event.target.closest('.editor-cell');
-      if (!cell) return;
-      editorMousePainting = true;
-      editorLastMouseCell = cell;
-      event.preventDefault();
-      paintEditorCell(cell, true);
-    });
-    editorBoard.addEventListener('mouseover', event => {
-      if (!editorMousePainting || (event.buttons & 1) === 0) return;
-      const cell = event.target.closest && event.target.closest('.editor-cell');
-      if (cell && cell !== editorLastMouseCell) {
-        editorLastMouseCell = cell;
-        paintEditorCell(cell, true);
-      }
-    });
-    function stopEditorMousePainting() {
-      editorMousePainting = false;
-      editorLastMouseCell = null;
-      flushEditorChanges();
+    function getCurrentCellForEdit(clickedCell) {
+      if (!clickedCell || !editorBoard.contains(clickedCell)) return null;
+      if (!fumenInputTimer) return clickedCell;
+      const x = clickedCell.dataset.x;
+      const y = clickedCell.dataset.y;
+      if (!loadEditorFromCode()) return null;
+      return editorBoard.querySelector(`.editor-cell[data-x="${x}"][data-y="${y}"]`);
     }
-    window.addEventListener('mouseup', stopEditorMousePainting);
-    window.addEventListener('blur', stopEditorMousePainting);
-    // Native click remains the primary edit path, including keyboard/touch
-    // activation. The mousedown path above only makes drag painting possible;
-    // a post-mouseup click on the same cell is harmless because writes are idempotent.
-    editorBoard.addEventListener('click', event => {
-      const cell = event.target.closest && event.target.closest('.editor-cell');
+    editorBoard.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const clickedCell = event.target && event.target.closest ? event.target.closest('.editor-cell') : null;
+      const cell = getCurrentCellForEdit(clickedCell);
       if (cell) paintEditorCell(cell);
     });
+    // Native click remains available for keyboard activation. For mouse/touch,
+    // the preceding pointerdown has already edited the cell; paint is idempotent.
+    editorBoard.addEventListener('click', event => {
+      const clickedCell = event.target && event.target.closest ? event.target.closest('.editor-cell') : null;
+      const cell = getCurrentCellForEdit(clickedCell);
+      if (cell) paintEditorCell(cell);
+    });
+
+    function revertEditorToInitial() {
+      const loaded = loadEditorFromCode();
+      if (loaded) setEditorStatus('Reverted to the initial Fumen code.');
+    }
+
     $('editorPalette').addEventListener('click', event => {
       const button=event.target.closest('[data-piece]'); if (!button) return;
       editorPaint=button.dataset.piece;
@@ -713,26 +748,17 @@
       editorPageIndex=Math.max(0,Math.min(editorPages.length-1,Number($('editorPage').value)||0));
       renderEditorBoard();
     });
-    $('loadEditorButton').addEventListener('click', loadEditorFromCode);
-    $('clearEditorButton').addEventListener('click', () => {
-      if (!editorPages) return;
-      const field=editorPages[editorPageIndex].field;
-      for (let y=0;y<EDITOR_HEIGHT;y++) for (let x=0;x<10;x++) field.set(x,y,'EMPTY');
-      renderEditorBoard(); updateCodeFromEditor();
-    });
-    $('fumenInput').addEventListener('change', loadEditorFromCode);
     window.addEventListener('pcfinder-fumen-codec-ready', () => {
       editorCodecReady=true;
-      loadEditorFromCode();
-      if (editorPages) setEditorStatus('Click or drag across cells to paint. Fumen code updates automatically.');
+      if (loadEditorFromCode()) setEditorStatus('Click a cell to paint. The new Fumen code updates immediately.');
     });
     window.addEventListener('pcfinder-fumen-codec-error', () => setEditorStatus('Fumen codec could not load. Check your internet connection.', true));
-    let fumenInputTimer = null;
-    $('fumenInput').addEventListener('input', () => {
+    $('initialFumenInput').addEventListener('input', () => {
       if (!editorCodecReady) return;
       clearTimeout(fumenInputTimer);
-      fumenInputTimer = setTimeout(loadEditorFromCode, 180);
+      fumenInputTimer = setTimeout(loadEditorFromCode, 250);
     });
+    $('revertFumenButton').addEventListener('click', revertEditorToInitial);
 
     function setConnection(ok, text) {
       $('connectionDot').className = `dot ${ok ? 'ok' : 'bad'}`;
@@ -765,6 +791,10 @@
         setConnection(false, 'Local bridge not responding');
         $('setupMessage').textContent = `Cannot contact the local wrapper server: ${err.message}. Start the app with start.bat.`;
         $('setupModal').classList.add('hidden');
+      } finally {
+        // Re-evaluate the search buttons after the asynchronous config lookup.
+        // An empty visible queue is valid: the solver can search unknown 7-bags.
+        setRunButtons();
       }
     }
 
@@ -801,8 +831,9 @@
 
     function setRunButtons() {
       const patternOk = !!state.lastPattern;
-      $('pathButton').disabled = state.busy || !patternOk || !state.configured;
-      $('percentButton').disabled = state.busy || !patternOk || !state.configured;
+      const fumenOk = !!$('newFumenOutput').value.trim();
+      $('pathButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
+      $('percentButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
     }
 
     function showResultArea() {
@@ -819,7 +850,7 @@
       const pattern = makePattern();
       if (pattern.error) { updatePattern(); return; }
       let tetfu;
-      try { tetfu = normalizeFumen($('fumenInput').value); }
+      try { tetfu = normalizeFumen($('newFumenOutput').value); }
       catch (err) { alert(err.message); return; }
       const clearLines = Number($('clearLines').value);
       const threads = Number($('threads').value);
@@ -1055,7 +1086,7 @@
         updatePattern();
       }
     });
-    for (const id of ['fumenInput','clearLines','threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
+    for (const id of ['clearLines','threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
     $('pathButton').addEventListener('click', () => runSolver('path'));
     $('percentButton').addEventListener('click', () => runSolver('percent'));
     $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
@@ -1067,14 +1098,6 @@
     document.addEventListener('keydown', event => { if (event.key === 'Escape') $('resultsModal').classList.add('hidden'); });
     $('chooseSetupFolderButton').addEventListener('click', chooseFolder);
     $('cancelSetupButton').addEventListener('click', () => $('setupModal').classList.add('hidden'));
-    $('clearFumenButton').addEventListener('click', () => {
-      $('fumenInput').value = '';
-      editorPages = null;
-      $('editorBoard').replaceChildren();
-      $('editorPage').innerHTML = '<option value="0">—</option>';
-      setEditorStatus('Paste a Fumen code and select Load code.', false);
-      updatePattern();
-    });
     $('copyPatternButton').addEventListener('click', async () => {
       if (!state.lastPattern) return;
       try { await navigator.clipboard.writeText(state.lastPattern); $('copyPatternButton').textContent = 'Copied'; setTimeout(()=> $('copyPatternButton').textContent='Copy', 1300); }
