@@ -140,7 +140,7 @@
     .height-marker::before { content:""; position:absolute; left:-1px; top:-6px; width:0; height:0; border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:9px solid #f2c477; }
     .height-marker-handle { position:absolute; left:-23px; top:-10px; display:grid; place-items:center; width:18px; height:18px; padding:0; border:1px solid #f2c477; border-radius:5px; background:#342a1b; cursor:ns-resize; pointer-events:auto; }
     .height-marker-handle::after { content:"↕"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ffe0a6; line-height:18px; font-family:Arial,sans-serif; font-size:13px; font-weight:700; transform:translateY(-1px); }
-    .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .run-actions { display: grid; gap: 9px; }
     .run-actions .btn { min-height: 43px; }
     .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
     .result-title { font-size: 17px; margin: 0; font-weight: 750; letter-spacing: -.02em; }
@@ -257,7 +257,7 @@
     </div>
     <div class="top-actions">
       <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
-      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">Results</span><span class="results-button-indicator" aria-hidden="true"></span></button>
+      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">View results</span><span class="results-button-indicator" aria-hidden="true"></span></button>
       <button class="btn subtle" id="setupButton">Choose folder</button>
     </div>
   </header>
@@ -365,7 +365,6 @@
                 <label class="checkline"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
                 <label class="checkline"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
               </div>
-              <div class="search-constraints-help">B2B and Quad End use Solution Finder Cover to test alternative incoming queue orders against each target layout; they do not assume the Fumen's page order is chronological. Combo uses the expanded Path CSV and a chronological replay check. Cover results show representative compatible queues and the exact success count. B2B follows Solution Finder's native Tetris/T-Spin B2B rules, not TETR.IO All-Spin+.</div>
             </div>
             <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
@@ -1536,8 +1535,9 @@
 
     function makeSpecialParsed(kind, results) {
       const title = kind === 'b2b' ? 'B2B-preserving reachable setups' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Reachable Quad End setups');
+      results.sort((a,b) => ((Number(b.probability) >= 0 ? Number(b.probability) : -1) - (Number(a.probability) >= 0 ? Number(a.probability) : -1)) || ((Number(b.count)||0) - (Number(a.count)||0)));
       return {
-        kind, total:results.length, results, inputSequences:results.find(result => result.totalQueues != null)?.totalQueues ?? null, allHref:'', headerText:`${results.length} verified target layouts`,
+        kind, total:results.length, results, inputSequences:results.find(result => result.totalQueues != null)?.totalQueues ?? state.parsed.unique?.inputSequences ?? null, allHref:'', headerText:`${results.length} verified target layouts`,
         sections:results.length ? [{ key:'verified', title, results }] : []
       };
     }
@@ -1723,6 +1723,7 @@
           let nodes = 0, capped = false, timedOut = false;
           const wantB2B = requestedKinds.includes('b2b');
           const wantQuad = requestedKinds.includes('iQuad');
+          const wantCombo = requestedKinds.includes('combo');
           function getSearch(currentBoard, type) {
             const key = boardKey(currentBoard) + ':' + type;
             let result = reachability.get(key);
@@ -1732,12 +1733,12 @@
             }
             return result;
           }
-          function isDone() { return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad); }
+          function isDone() { return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad) && (!wantCombo || !!found.combo); }
 
-          async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult) {
+          async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult, comboStarted, comboValid) {
             if (cancelled) return true;
             if (performance.now() >= deadline) { timedOut = true; return true; }
-            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0');
+            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0');
             if (seen.has(stateKey)) return false;
             seen.add(stateKey);
             nodes++;
@@ -1753,12 +1754,16 @@
               for (let i=0; i<count; i++) if ((remainingMask & (1 << i)) && pieces[i].type === 'I') { remainingI = true; break; }
             }
             if (wantB2B && !found.b2b && !b2bStillValid && (!wantQuad || found.iQuad || !remainingI)) return false;
-            if (wantQuad && !found.iQuad && !remainingI && (!wantB2B || found.b2b || !b2bStillValid)) return false;
+            // A consumed final I may already have completed the quad. Only
+            // prune for a missing I while there are still placements left.
+            if (remainingMask !== 0 && wantQuad && !found.iQuad && !remainingI && (!wantB2B || found.b2b || !b2bStillValid)) return false;
+            if (wantCombo && comboStarted && !comboValid) return false;
             if (remainingMask === 0) {
               if (!currentBoard.isEmpty()) return false;
               if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = cloneSteps(steps);
               const last = steps[steps.length - 1];
               if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4 && last.allClear) found.iQuad = cloneSteps(steps);
+              if (wantCombo && !found.combo && comboStarted && comboValid) found.combo = cloneSteps(steps);
               return isDone();
             }
 
@@ -1794,13 +1799,15 @@
                 const bottomY = Math.max(...wanted.map(cell => cell[1]));
                 const quadFinish = wantQuad && remainingMask === bit && target.type === 'I' && lines === 4 && allClear;
                 const score = (quadFinish ? 10000 : 0) + (isDifficult ? 20 : 0) + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
-                options.push({index:i, board:nextBoard, origins:nextOrigins, frame, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, score});
+                const nextComboStarted = comboStarted || lines > 0;
+                const nextComboValid = comboValid && !(comboStarted && lines === 0);
+                options.push({index:i, board:nextBoard, origins:nextOrigins, frame, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, comboStarted:nextComboStarted, comboValid:nextComboValid, score});
               }
             }
             options.sort((a,b) => b.score - a.score);
             for (const option of options) {
               steps.push(option.frame);
-              const stop = await visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult);
+              const stop = await visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult, option.comboStarted, option.comboValid);
               steps.pop();
               if (stop || isDone()) return true;
               if (cancelled || timedOut || capped) return true;
@@ -1808,12 +1815,13 @@
             return false;
           }
 
-          await visit(board, initialOrigins(), allMask, [], true, false);
+          await visit(board, initialOrigins(), allMask, [], true, false, false, true);
           return {
             nodes, complete:!capped && !timedOut && !cancelled,
             capped, timedOut, cancelled,
             b2b:found.b2b || null,
-            iQuad:found.iQuad || null
+            iQuad:found.iQuad || null,
+            combo:found.combo || null
           };
         }
 
@@ -1841,6 +1849,10 @@
               if (result.iQuad) {
                 foundCount++;
                 self.postMessage({type:'result', kind:'iQuad', code:layout.code, steps:result.iQuad, nodes:result.nodes});
+              }
+              if (result.combo) {
+                foundCount++;
+                self.postMessage({type:'result', kind:'combo', code:layout.code, steps:result.combo, nodes:result.nodes});
               }
               if (!result.complete && !result.cancelled) incomplete++;
               if (result.timedOut) timedOut = true;
@@ -1919,6 +1931,7 @@
 
       const TW = await loadTetrisWorkoutEngine();
       if (state.targetSearchCancelled) return {cancelled:true, processed:0, total:layouts.length};
+      const searchBudgetMs = kinds.length === 1 && kinds[0] === 'combo' ? 12000 : 100000;
       const worker = await createTetrisWorkoutWorker();
       state.targetWorker = worker;
       state.targetSearchRunId = runId;
@@ -1932,7 +1945,7 @@
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
       $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Solution Finder Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a 100-second second-layer budget and at most 6,000 memoized order states per target. The current pass permutes the target layout’s piece set; it does not yet simulate the original queue/hold feed.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget and at most 6,000 memoized order states per target. ${kinds.includes('combo') ? 'Combo is being benchmarked against Solution Finder; this pass permutes the target layout’s piece set and does not simulate the original queue/hold feed.' : 'This pass permutes the target layout’s piece set and does not simulate the original queue/hold feed.'}\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       if (TW?.Search?.search) $('consoleOutput').textContent += 'Tetris Workout Board/Pieces/Search APIs verified in the page context; worker bootstrap created from upstream core modules.\n';
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
@@ -1950,7 +1963,7 @@
           if (message.type === 'ready') {
             ready = true;
             if (state.targetSearchCancelled) worker.postMessage({type:'cancel'});
-            worker.postMessage({type:'search', layouts, kinds, budgetMs:100000, nodeLimit:6000});
+            worker.postMessage({type:'search', layouts, kinds, budgetMs:searchBudgetMs, nodeLimit:6000});
             return;
           }
           if (message.type === 'progress') {
@@ -1981,8 +1994,10 @@
             const last = steps[steps.length - 1];
             const verification = message.kind === 'b2b'
               ? `All line clears are difficult clears · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
-              : `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`;
-            appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, false);
+              : message.kind === 'iQuad'
+                ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
+                : `Every placement after the first line clear also clears · Tetris Workout reachability verified (experimental)`;
+            appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
             $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
             $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
             updateTabs(); updateViewResultsButton();
@@ -2027,6 +2042,10 @@
 
       try {
         const finalState = await workerDone;
+        if (kinds.includes('combo')) {
+          const twComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine === 'tetris-workout').length;
+          $('consoleOutput').textContent += `Tetris Workout Combo benchmark: ${twComboCount} placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} total shared search states · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
+        }
         return finalState;
       } finally {
         worker.terminate();
@@ -2187,7 +2206,9 @@
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
 
-      const localKinds = kinds.filter(kind => kind === 'b2b' || kind === 'iQuad');
+      // Benchmark Tetris Workout Combo only when Combo is the sole requested
+      // filter, so its experimental budget cannot steal time from B2B/Quad.
+      const localKinds = kinds.filter(kind => kind === 'b2b' || kind === 'iQuad' || (kind === 'combo' && kinds.length === 1));
       if (localKinds.length) {
         try {
           await runTetrisWorkoutSecondLayer(runId, localKinds);
@@ -2202,10 +2223,13 @@
         }
       }
 
-      // Solution Finder remains responsible for Combo's chronological Path
-      // CSV replay. B2B and Quad End are deliberately excluded from the server
-      // job because Cover's native rules are not the requested TETR.IO model.
+      // Solution Finder remains the queue-aware Combo reference. When Combo
+      // is selected alone, Tetris Workout has already run a bounded placement-
+      // order experiment above; the Path CSV pass below is retained for comparison.
+      // B2B and Quad End do not invoke Cover because its native rules differ.
       if (kinds.includes('combo') && !state.targetSearchCancelled) {
+        const comboSfinderStartedAt = performance.now();
+        let comboFinalSnapshot = null;
         const started = await api('/api/evaluate', {
           method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
           body:new URLSearchParams({runId, kinds:'combo'}).toString()
@@ -2214,16 +2238,19 @@
         let done = false;
         while (!done && state.evaluationJobId === started.jobId) {
           const snapshot = await api(`/api/evaluate-status?jobId=${encodeURIComponent(started.jobId)}`);
+          comboFinalSnapshot = snapshot;
           await processEvaluationSnapshot(snapshot);
           done = !!snapshot.done;
           if (!done) await new Promise(resolve => window.setTimeout(resolve, 700));
         }
         if (state.evaluationJobId === started.jobId) state.evaluationJobId = null;
+        const sfinderComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine !== 'tetris-workout').length;
+        $('consoleOutput').textContent += `Solution Finder Combo benchmark: ${sfinderComboCount} chronological path/queue result(s) · ${Number(comboFinalSnapshot?.processedByKind?.combo || 0).toLocaleString()} distinct paths · ${Number(comboFinalSnapshot?.checkedOrdersByKind?.combo || 0).toLocaleString()} queue rows · ${( (performance.now()-comboSfinderStartedAt)/1000).toFixed(2)}s.\n`;
       }
 
       const finalStatus = state.evaluationStatus || {};
       if (state.targetSearchCancelled) {
-        finalStatus.kindStatus = {...(finalStatus.kindStatus || {}), ...Object.fromEntries(kinds.filter(kind => ['b2b','iQuad'].includes(kind)).map(kind => [kind,'cancelled']))};
+        finalStatus.kindStatus = {...(finalStatus.kindStatus || {}), ...Object.fromEntries(kinds.filter(kind => ['b2b','iQuad','combo'].includes(kind)).map(kind => [kind,'cancelled']))};
         finalStatus.cancelled = true;
       } else {
         for (const kind of kinds) {
@@ -2231,7 +2258,9 @@
         }
       }
       finalStatus.done = true;
-      if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
+      const allKindsComplete = kinds.every(kind => finalStatus.kindStatus?.[kind] === 'complete');
+      if (allKindsComplete) finalStatus.status = 'complete';
+      else if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
       state.evaluationStatus = finalStatus;
       $('abortSearchButton').classList.add('hidden');
       $('abortSearchButton').disabled = false;
@@ -3116,8 +3145,8 @@
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
           probability.className = 'solution-probability';
-          probability.textContent = r.engine === 'tetris-workout' ? 'Verified' : (r.percent || '—');
-          probability.title = r.engine === 'tetris-workout' ? 'Reachable placements and scoring conditions verified by Tetris Workout.' : 'Share of all checked queues covered by this solution (cov%)';
+          probability.textContent = r.engine === 'tetris-workout' ? (Number(r.probability) >= 0 ? `${Number(r.probability).toFixed(2)}% PC` : 'Verified') : (r.percent || '—');
+          probability.title = r.engine === 'tetris-workout' ? 'PC probability from Solution Finder for this target layout. This is not the conditional probability of the B2B / Quad End / Combo placement order, because the target-order search does not yet simulate queue and hold.' : 'Share of all checked queues covered by this solution (cov%)';
           const coverageTrack = document.createElement('div');
           coverageTrack.className = 'coverage-track';
           const coverageFill = document.createElement('div');
