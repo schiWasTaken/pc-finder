@@ -78,7 +78,7 @@ The optional **B2B**, **Combo**, and **Quad End** tabs use a hybrid search pipel
 
 The second layer stops after a 100-second global budget or 6,000 memoized order states per target. Incomplete targets are reported as unresolved, not as negative results. A completed no-match result means the tested target layouts had no qualifying reachable placement order under the current search model. v4.8 fixed a terminal Quad End pruning bug that discarded a successful final I before evaluating its four-line clear.
 
-**Queue/hold limitation:** this version permutes the target layout's piece multiset. It verifies that each piece can spawn, reach its target cells, and lock in the discovered order; it does not yet simulate the original input pattern's exact queue, 7-bag boundaries, or hold availability. Results are therefore verified *placement orders*, not yet verified incoming queue orders. The UI labels them accordingly and states this limitation in the Solver console. Result cards show and sort by Solution Finder's original PC-layout probability; this is not the conditional probability of obtaining the B2B / Combo / Quad End order from the entered queue.
+**Queue/hold limitation:** the extended reachability pass still permutes each target layout's piece set rather than simulating the original queue. The default post-search filter then checks whether each discovered order can be supplied by the entered current piece, hold slot, visible queue, bag history, and bag boundary using the standard hold action. Manual pattern override bypasses this filter because its pattern may not match the visible queue controls. This is a compatibility filter, not a full replay of every hidden future queue draw. Result cards show and sort by Solution Finder's original PC-layout probability; this is not the conditional probability of obtaining the B2B / Combo / Quad End order from the entered queue.
 
 ### Reconstructed placement steps
 
@@ -88,7 +88,7 @@ Every Tetris Workout result includes a chronological board animation, one lockab
 
 The **Filter** menu currently contains **Exclude duplicate piece types**. This depends on the piece multiset rather than chronological order, so it is suitable as a post-search check on Unique results. The Minimal set remains a reduced view and is not guaranteed to be exhaustive.
 
-B2B, Combo, and Quad End search alternative reachable placement orders within the target piece set for each layout in Path **Unique**; they cannot invent a target layout that Path did not return. Each target contributes at most one displayed example per requested filter, and the discovered order is not guaranteed to be feedable from the original queue/hold state. The **Minimal** HTML output is a reduced set and should not be treated as exhaustive. See `SEARCH-CONSTRAINTS.md` for command details and limitations.
+B2B, Combo, and Quad End search alternative reachable placement orders within the target piece set for each layout in Path **Unique**; they cannot invent a target layout that Path did not return. B2B and Quad End display one representative example per target; Combo can display up to eight distinct reachable orders per target. The discovered order is not guaranteed to be feedable from the original queue/hold state. The **Minimal** HTML output is a reduced set and should not be treated as exhaustive. See `SEARCH-CONSTRAINTS.md` for command details and limitations.
 
 ## Troubleshooting
 
@@ -113,7 +113,29 @@ The v5 `/api/fumen-preview` handler fetched the official Fumen viewer page and r
 - The Windows PowerShell-to-Java process launch was not executed in this build environment because Windows PowerShell is unavailable here. The bridge invokes `java -jar sfinder.jar` directly instead of routing long argument lists through `sfinder.bat`/`cmd.exe`; the final process-launch check should be performed on Windows.
 - Extended Combo is now checked by Tetris Workout against the target layout's piece multiset. It can find a reachable combo-preserving placement order faster than enumerating all input queue rows, but it does not verify that the original queue/7-bag/hold can supply that order. The old Path CSV bridge is retained in the server but is no longer invoked by the UI.
 
-## Extended search implementation (v4.9)
+## v4.12 bug fixes
+
+- Fixed the animation-frame adapter: it now preserves the worker's top-level piece type, four-cell placement, pre-lock field, line count, spin class, and target-placement identity. This repairs the empty placement-order labels and gives the Fumen exporter the data it actually consumes.
+- Reordered Fumen output is now decoded again immediately after encoding. The app verifies the number, type, and coordinates of every operation before exposing either viewer link; a bad encode is reported instead of silently producing an unusable Fumen.
+- Combo now enumerates up to eight distinct reachable lock orders per target layout instead of stopping after the first. It prioritizes continuous paths containing ordinary line clears, which preserve Combo while breaking B2B.
+- The shared search prunes a branch only when all requested filters are impossible or already satisfied. A B2B-invalid branch can still be explored for Combo, and a Combo-invalid branch can still be explored for B2B or Quad End.
+
+## v4.11 bug fixes
+
+- The Tetris Workout worker now records each lock's type from the exact matched Solution Finder target operation. This fixes empty `Placement order` labels and lets the reordered Fumen encoder select the correct operation template.
+- Reordered Fumen pages now receive independent copies of the target field, so later frames cannot overwrite earlier frames when a piece type appears more than once.
+- `Exclude impossible sequences` is now applied only after Tetris Workout has produced placement-order frames. The compatibility simulation now starts from the actual current piece or first known queue item, respects the current/next-bag boundary, and handles hold swaps without skipping or double-consuming unknown bag draws.
+- Manual pattern override still bypasses the known-piece filter because the visible queue and bag controls no longer describe the active pattern.
+
+## v4.10 interface updates
+
+- Extended-result post-search filters now include a default-on known-piece compatibility check for current piece, hold, visible queue, bag history and bag boundary, plus the existing duplicate-piece filter. Manual pattern override bypasses the known-piece filter.
+- Result sections can be collapsed; filter toggles sit above the groups.
+- Extended animation orders are re-encoded as their own Fumen sequences and linked in both the Japanese viewer and HardDrop.
+- View results sits beside Find solutions; Find solutions becomes Abort search while searching.
+- Folder selection is available by clicking the connection status. Threads is under Additional settings.
+
+## Extended search implementation (v4.10)
 
 Solution Finder Path remains the first-stage perfect-clear layout generator. The browser loads the Tetris Workout core modules (`pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js`) from the upstream project and serializes their registered module functions into a Blob worker. The worker maps Fumen's bottom-up 23-row field to Tetris Workout's 10×40 y-down board, restores each target placement's static cells while accounting for line clears, and searches lock-order permutations with memoization. Each candidate placement must match the exact target cells and appear in Tetris Workout's reachable lock-placement results. Each stored frame contains the prior board, active piece cells, line-clear count, spin class, all-clear state, and the engine's movement/rotation operation path. B2B requires an uninterrupted sequence of difficult line clears (Tetris, spin clear, or All Clear) and at least one difficult clear; Combo requires at least one line clear and no zero-line lock after the chain starts; Quad End requires the final placement to be an I that clears four lines and leaves the board empty. Search is capped at 100 seconds globally and 6,000 memoized order states per target; incomplete targets are never counted as no-match.
 

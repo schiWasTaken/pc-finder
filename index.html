@@ -140,7 +140,7 @@
     .height-marker::before { content:""; position:absolute; left:-1px; top:-6px; width:0; height:0; border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:9px solid #f2c477; }
     .height-marker-handle { position:absolute; left:-23px; top:-10px; display:grid; place-items:center; width:18px; height:18px; padding:0; border:1px solid #f2c477; border-radius:5px; background:#342a1b; cursor:ns-resize; pointer-events:auto; }
     .height-marker-handle::after { content:"↕"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ffe0a6; line-height:18px; font-family:Arial,sans-serif; font-size:13px; font-weight:700; transform:translateY(-1px); }
-    .run-actions { display: grid; gap: 9px; }
+    .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .run-actions .btn { min-height: 43px; }
     .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
     .result-title { font-size: 17px; margin: 0; font-weight: 750; letter-spacing: -.02em; }
@@ -149,11 +149,19 @@
     .tab .tab-spinner { display:inline-block; width:10px; height:10px; margin-left:5px; vertical-align:-1px; border:2px solid rgba(190,215,236,.25); border-top-color:#8edfd3; border-radius:50%; animation:spin .75s linear infinite; }
     .tab .tab-progress { margin-left:4px; color:var(--muted); font-size:9px; font-variant-numeric:tabular-nums; }
     .tab.searching { border-color:#3d7775; }
-    .search-constraints { display:grid; gap:8px; margin-bottom:12px; padding:10px 11px; border:1px solid #2c4053; border-radius:9px; background:#0e1823; }
-    .search-constraints-title { color:#d6e4ef; font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
-    .search-constraints-options { display:flex; flex-wrap:wrap; gap:8px 14px; }
-    .search-constraints .checkline { align-items:center; color:#c5d3e1; }
-    .search-constraints-help { color:var(--muted); font-size:9px; line-height:1.45; }
+    .search-constraints { display:grid; gap:9px; margin-bottom:12px; padding:0; border:0; background:transparent; }
+    .search-constraints-title { color:#d6e4ef; font-size:12px; font-weight:750; cursor:help; }
+    .search-constraints-options { display:flex; flex-wrap:wrap; gap:10px 16px; }
+    .search-constraints .checkline { align-items:center; color:#d1deea; font-size:12px; }
+    .search-constraints-help { display:none; }
+    .toggle-check { display:inline-flex; align-items:center; gap:9px; min-height:27px; color:#d1deea; font-size:12px; cursor:pointer; }
+    .toggle-check input { appearance:none; -webkit-appearance:none; position:relative; flex:0 0 34px; width:34px; height:19px; margin:0; border:1px solid #43566a; border-radius:99px; background:#202d3b; cursor:pointer; transition:background .15s,border-color .15s; }
+    .toggle-check input::after { content:''; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:#a2b0bf; transition:transform .15s,background .15s; }
+    .toggle-check input:checked { border-color:#42bca9; background:#1b716c; }
+    .toggle-check input:checked::after { transform:translateX(15px); background:#e4fff8; }
+    .toggle-check input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    .connection { appearance:none; -webkit-appearance:none; font:inherit; background:transparent; cursor:pointer; padding:7px 9px; border:1px solid transparent; border-radius:8px; transition:background .15s,border-color .15s; }
+    .connection:hover { background:#172636; border-color:#344b61; }
     .tab { border: 0; background: transparent; color: var(--muted); padding: 7px 11px; border-radius: 7px; font-size: 11px; font-weight: 750; }
     .tab.active { background: #203747; color: #a4eddf; }
     .tab:disabled { opacity:.45; cursor:not-allowed; }
@@ -171,9 +179,12 @@
     .solution-card.perfect-coverage .coverage-fill { background: linear-gradient(90deg,#c28c43,#f3d18b); }
     .result-category { margin-top:16px; }
     .result-category:first-child { margin-top:0; }
-    .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 10px; padding:8px 10px; border:1px solid #3b5269; border-left:3px solid var(--accent); border-radius:8px; background:linear-gradient(90deg,rgba(48,104,113,.2),rgba(17,28,40,.55)); }
+    .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 10px; cursor:pointer; user-select:none; padding:8px 10px; border:1px solid #3b5269; border-left:3px solid var(--accent); border-radius:8px; background:linear-gradient(90deg,rgba(48,104,113,.2),rgba(17,28,40,.55)); }
     .result-category-title { margin:0; color:#f0f6fb; font-size:13px; font-weight:800; letter-spacing:.035em; }
     .result-category-count { color:var(--muted); font-size:10px; }
+    .result-category-head::before { content:"▾"; color:var(--accent); font-size:12px; margin-right:2px; }
+    .result-category.collapsed .result-category-head::before { content:"▸"; }
+    .result-category.collapsed > .result-grid, .result-category.collapsed > .filter-empty { display:none; }
     .solution-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; }
     .solution-name { color: #dce7f2; font-size: 11px; line-height: 1.45; font-weight: 650; overflow-wrap: anywhere; }
     .solution-stats { flex:0 0 auto; min-width:74px; text-align:right; line-height:1.25; }
@@ -211,9 +222,9 @@
     .results-modal { width:min(1120px,100%); max-height:calc(100vh - 40px); overflow:auto; }
     .results-modal > .card-head { position:sticky; top:0; z-index:2; background:#141e2b; }
     .results-modal > .card-body { overflow:visible; }
-    .abort-button { color:#ffc5c5; border-color:#78434b; background:#321f29; }
+    .abort-button { display:none !important; color:#ffc5c5; border-color:#78434b; background:#321f29; }
     .abort-button:hover { background:#492530; }
-    .results-toggle { min-width:128px; min-height:42px; padding:8px 13px; border:1px solid #3d6370; background:linear-gradient(180deg,#1a3441,#122632); color:#b9f4e9; font-size:13px; letter-spacing:.02em; }
+    .results-toggle { min-width:0; min-height:43px; padding:8px 13px; border:1px solid #3d6370; background:linear-gradient(180deg,#1a3441,#122632); color:#b9f4e9; font-size:13px; letter-spacing:.02em; }
     .results-button-indicator { display:none; width:15px; height:15px; border:2px solid rgba(145,190,210,.25); border-top-color:#8edfd3; border-radius:50%; }
     .results-toggle.searching .results-button-indicator { display:inline-block; animation:spin .8s linear infinite; }
     .results-toggle.searching { border-color:#c99a4a; background:linear-gradient(180deg,#49351f,#2c241b); color:#ffe0a2; box-shadow:0 0 0 3px rgba(242,196,119,.12); }
@@ -226,18 +237,7 @@
     .queue-quick .field { padding:8px 10px; font:12px ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.06em; }
     .queue-quick .help { margin-top:5px; }
     .result-filterbar { display:flex; align-items:center; gap:8px; min-width:0; margin:0; padding:0; border:0; background:transparent; }
-    .filter-menu { position:relative; flex:0 0 auto; margin:0; padding:0; border-top:0; }
-    .filter-menu > summary { display:flex; align-items:center; gap:7px; min-height:29px; padding:4px 8px; border:1px solid #344b61; border-radius:8px; background:#152333; color:#dce8f4; font-size:10px; font-weight:750; cursor:pointer; list-style:none; user-select:none; white-space:nowrap; }
-    .filter-menu > summary::-webkit-details-marker { display:none; }
-    .filter-menu > summary::after { content:'▾'; color:var(--muted); font-size:10px; transition:transform .15s; }
-    .filter-menu[open] > summary { border-color:#4a8c89; color:#aeece1; }
-    .filter-menu[open] > summary::after { transform:rotate(180deg); }
-    .filter-count { min-width:15px; padding:2px 5px; border-radius:5px; background:#263b4e; color:#b8c8d9; font-size:9px; text-align:center; }
-    .filter-menu-panel { position:absolute; top:calc(100% + 8px); left:0; z-index:15; display:grid; gap:10px; width:min(340px,calc(100vw - 46px)); padding:13px; border:1px solid #3a5269; border-radius:10px; background:#111d2a; box-shadow:0 14px 34px rgba(0,0,0,.48); }
-    .filter-menu-panel.filter-menu-panel-floating { position:fixed; z-index:300; max-height:min(70vh,560px); overflow-y:auto; overscroll-behavior:contain; }
-    .filter-menu-panel .checkline { align-items:center; color:#d1deea; }
-    .filter-menu-panel .checkline input { margin:0; }
-    .filter-note { padding-top:9px; border-top:1px solid rgba(57,77,99,.5); color:#b6c1cd; font-size:10px; line-height:1.5; }
+    .result-filterbar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; min-width:0; margin:12px 0 5px; padding:10px 0; border-bottom:1px solid rgba(57,77,99,.4); }
     .filter-summary { color:var(--muted); font-size:10px; text-align:right; white-space:nowrap; }
     .filter-empty { padding:15px; border:1px dashed #3b4d61; border-radius:9px; color:var(--muted); text-align:center; font-size:11px; }
     .modal h2 { font-size: 18px; margin: 0 0 8px; }
@@ -256,9 +256,7 @@
       <div class="brand-title">PC Finder</div>
     </div>
     <div class="top-actions">
-      <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
-      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">View results</span><span class="results-button-indicator" aria-hidden="true"></span></button>
-      <button class="btn subtle" id="setupButton">Choose folder</button>
+      <button type="button" class="connection" id="connectionButton" title="Choose Solution Finder folder"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></button>
     </div>
   </header>
 
@@ -359,26 +357,26 @@
           <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
           <div class="card-body">
             <div class="search-constraints">
-              <div class="search-constraints-title">Extended path checks</div>
+              <div class="search-constraints-title" title="Tetris Workout checks reachable placement orders inside each Solution Finder target layout. It permutes the target piece set; the post-search known-piece filter checks compatibility with your current piece, hold, queue and bag state.">Extended path checks ⓘ</div>
               <div class="search-constraints-options">
-                <label class="checkline"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
-                <label class="checkline"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
-                <label class="checkline"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
               </div>
-              <div class="search-constraints-help">All three extended checks use Tetris Workout to search reachable placement orders within each Solution Finder Unique target layout. Combo requires at least one line clear, then every remaining placement must also clear, ending in a perfect clear. This layer permutes the target layout's piece set; it does not prove that the original queue / 7-bag / hold can feed that order. B2B uses TETR.IO-style difficult-clear rules, including non-T all-spins.</div>
             </div>
-            <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
               <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
               <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
             </div>
             <details>
-              <summary>Automatic probability settings</summary>
-              <div class="row" style="margin-top:11px;gap:12px">
+              <summary>Additional settings</summary>
+              <div class="row" style="margin-top:11px;gap:12px;flex-wrap:wrap">
                 <div class="inline-control"><label for="treeDepth" title="Search depth used by the probability command.">Tree depth</label><input class="field" id="treeDepth" type="number" min="1" max="20" value="5"></div>
+                <div class="inline-control"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
               </div>
             </details>
             <div class="run-actions" style="margin-top:15px">
+              <button class="btn subtle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">View results</span><span class="results-button-indicator" aria-hidden="true"></span></button>
               <button class="btn primary" id="pathButton"><span>Find solutions</span></button>
             </div>
           </div>
@@ -402,18 +400,13 @@
                   <button class="tab hidden" data-kind="iQuad">Quad End</button>
                 </div>
                 <div class="result-filterbar" id="solutionFilters">
-                <details class="filter-menu" id="filterMenu">
-                  <summary><span>Filter</span><span class="filter-count" id="filterCount">0</span></summary>
-                  <div class="filter-menu-panel" id="filterMenuPanel">
-                    <label class="checkline"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
-                    <div class="filter-note">This filter checks the piece set after search. B2B, Combo, and Quad End use Tetris Workout to test reachable placement orders against each Solution Finder target layout, including SRS+ kicks. Combo requires consecutive line-clearing placements through the final perfect clear. The second layer searches permutations of the target layout’s piece set; it does not yet model the original queue/hold feed.</div>
-                  </div>
-                </details>
-                <span class="filter-summary" id="filterSummary">All solutions</span>
+                  <label class="toggle-check" title="Applies to Tetris Workout placement orders. Ordinary Solution Finder results already follow the entered queue pattern. Manual pattern override bypasses this filter."><input type="checkbox" id="filterKnownPieces" checked><span>Exclude non-matching queues</span></label>
+                  <label class="toggle-check"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
+                  <span class="filter-summary" id="filterSummary">All solutions</span>
                 </div>
               </div>
               <div class="result-summary" id="resultMetrics"></div>
-              <div class="result-tools"><span class="help" id="resultSubheading">No search has been run yet. This window can be opened at any time.</span><a class="all-link hidden" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
+              <div class="result-tools"><span class="help" id="resultSubheading">No search has been run yet. This window can be opened at any time.</span><span class="row"><a class="all-link hidden" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions (JP)</a><a class="all-link hidden" id="allSolutionsHarddropLink" href="#" target="_blank" rel="noopener">Open in Harddrop</a></span></div>
               <div class="result-grid" id="solutionGrid"></div>
               <button class="btn block subtle load-more hidden" id="loadMoreButton">Show more solutions</button>
               <details style="margin-top:16px"><summary>Solver console output</summary><pre class="console" id="consoleOutput"></pre></details>
@@ -488,7 +481,7 @@
       abortRequested: false,
       profiles: [],
       activeProfileName: '',
-      filters: { noDuplicates:false },
+      filters: { noDuplicates:false, knownPieces:true },
       filterAnalysisCache: new Map(),
       solutionPreviews: [],
       previewAnimationTimer: null
@@ -749,7 +742,7 @@
       const pattern = parts.join(', ');
       const totalPool = currentBagPool + secondBagTotal + thirdBagCount;
       const summary = `${currentRemaining.length} unknown in current bag · ${nextBagKnown.length} known + ${unknownNextCount} unknown in second bag${thirdBagCount ? ` · ${thirdBagCount} from third bag` : ''}${secondBagTarget > x.nextTarget ? ' · extended to meet the 10-piece solver minimum' : ''}`;
-      return { pattern, summary, totalPool, currentRemaining, unknownNextCount, inputs: x };
+      return { pattern, summary, totalPool, currentRemaining, unknownNextCount, secondBagTotal, thirdBagCount, inputs: x };
     }
 
     function updatePattern() {
@@ -1334,6 +1327,7 @@
         await refreshConfig();
       } catch (err) {
         $('setupMessage').textContent = err.message;
+        $('setupModal').classList.remove('hidden');
       } finally {
         $('chooseSetupFolderButton').disabled = false;
       }
@@ -1341,14 +1335,16 @@
 
     function setBusy(busy, mode='') {
       state.busy = busy;
-      $('pathButton').disabled = busy;
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
-      $('abortSearchButton').classList.toggle('hidden', !(busy || extendedRunning));
+      const searching = busy || extendedRunning || !!state.targetWorker;
+      $('abortSearchButton').classList.toggle('hidden', !searching);
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
-      if (busy) {
-        $('pathButton').innerHTML = mode === 'path' ? '<span class="spinner"></span><span>Searching…</span>' : '<span>Find solutions</span>';
+      if (searching) {
+        $('pathButton').classList.remove('primary'); $('pathButton').classList.add('danger');
+        $('pathButton').innerHTML = '<span>Abort search</span>';
       } else {
+        $('pathButton').classList.add('primary'); $('pathButton').classList.remove('danger');
         $('pathButton').textContent = 'Find solutions';
       }
       setRunButtons();
@@ -1357,7 +1353,9 @@
     function setRunButtons() {
       const patternOk = !!state.lastPattern;
       const fumenOk = !!$('fumenCodeInput').value.trim();
-      $('pathButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
+      const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''));
+      const searching = state.busy || extendedRunning || !!state.targetWorker;
+      $('pathButton').disabled = !searching && (!patternOk || !fumenOk || !state.configured);
     }
 
     function showResultArea() {
@@ -1369,21 +1367,20 @@
 
     function hideResultArea() {
       $('resultsModal').classList.add('hidden');
-      // Return the Filter panel to its <details> before hiding the modal.
-      if (filterMenu && filterMenu.open) filterMenu.open = false;
       stopSolutionPreviewAnimation();
       updateViewResultsButton();
     }
 
     function updateViewResultsButton() {
       const button = $('viewResultsButton');
+      button.classList.add('results-toggle');
       const open = !$('resultsModal').classList.contains('hidden');
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
       const calculating = state.busy || extendedRunning;
       button.disabled = false;
       button.classList.toggle('searching', calculating);
       button.setAttribute('aria-expanded', String(open));
-      button.querySelector('.toggle-label').textContent = calculating ? (open ? 'Searching' : 'Search running') : (open ? 'Hide results' : 'View results');
+      button.querySelector('.toggle-label').textContent = open ? 'Hide results' : 'View results';
       button.title = calculating ? 'A search is running. Click to show or hide its progress.' : 'Show or hide the latest results';
     }
 
@@ -1483,7 +1480,7 @@
           $('resultStatus').textContent = `Completed in ${result.elapsedMs} ms`;
           $('resultTabs').classList.add('hidden');
           $('resultSubheading').textContent = 'Raw output from the percent command.';
-          $('allSolutionsLink').classList.add('hidden');
+          $('allSolutionsLink').classList.add('hidden'); $('allSolutionsHarddropLink').classList.add('hidden');
           $('solutionGrid').innerHTML = '';
           $('percentCard').style.display = 'block';
           $('percentOutput').textContent = result.console || '(No percent output returned.)';
@@ -1639,6 +1636,7 @@
           return [pos.x, staticY];
         });
         if (cells.length !== 4 || new Set(cells.map(cell => cell.join(','))).size !== 4) throw new Error('Fumen contains an invalid tetromino placement.');
+        if (!PIECES.includes(page.operation.type)) throw new Error(`Unsupported target piece type: ${page.operation.type}`);
         placements.push({type:page.operation.type, cells});
         const cleared = new Set(applied.clearedRows);
         rowOrigins = rowOrigins.filter((_, y) => !cleared.has(y));
@@ -1685,7 +1683,7 @@
         function initialOrigins() {
           return Array.from({length:height}, (_, fy) => fy < 23 ? fy : null);
         }
-        function frameFor(board, piece, lines, spin, path, allClear) {
+        function frameFor(board, piece, targetType, lines, spin, path, allClear, targetIndex) {
           const fieldRows = [];
           for (let fy=0; fy<23; fy++) {
             const row = [];
@@ -1695,8 +1693,11 @@
             }
             fieldRows.push(row);
           }
+          // Search placements are matched against a specific Fumen target
+          // placement. Use that authoritative piece type instead of relying
+          // on an implementation detail of TW's reachable-placement object.
           const cells = TW.Pieces.cellsOf(piece).map(([x,y]) => [x, height - 1 - y]);
-          return {type:piece.type, lines, spin:spin || 'none', path:path || [], allClear:!!allClear, fieldRows, cells};
+          return {type:targetType, targetIndex, lines, spin:spin || 'none', path:path || [], allClear:!!allClear, fieldRows, cells};
         }
         function difficultClear(lines, spin, allClear) {
           return lines > 0 && (allClear || lines === 4 || spin !== 'none');
@@ -1720,7 +1721,9 @@
           const allMask = (1 << count) - 1;
           const seen = new Set();
           const reachability = new Map();
-          const found = {};
+          const found = {combo:[]};
+          const comboLimit = 8;
+          const comboSeen = new Set();
           let nodes = 0, capped = false, timedOut = false;
           const wantB2B = requestedKinds.includes('b2b');
           const wantQuad = requestedKinds.includes('iQuad');
@@ -1734,12 +1737,19 @@
             }
             return result;
           }
-          function isDone() { return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad) && (!wantCombo || !!found.combo); }
+          function isDone() {
+            return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad) && (!wantCombo || found.combo.length >= comboLimit);
+          }
 
           async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult, comboStarted, comboValid) {
             if (cancelled) return true;
             if (performance.now() >= deadline) { timedOut = true; return true; }
-            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0');
+            // Different lock orders may converge to the same board. Keep
+            // their histories distinct while collecting multiple Combo orders;
+            // otherwise the first B2B-friendly route can hide ordinary-clear
+            // combo alternatives that arrive at the same intermediate field.
+            const comboOrderKey = wantCombo ? '|' + steps.map(step => step.targetIndex).join(',') : '';
+            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey;
             if (seen.has(stateKey)) return false;
             seen.add(stateKey);
             nodes++;
@@ -1754,17 +1764,25 @@
             if (wantQuad && !found.iQuad) {
               for (let i=0; i<count; i++) if ((remainingMask & (1 << i)) && pieces[i].type === 'I') { remainingI = true; break; }
             }
-            if (wantB2B && !found.b2b && !b2bStillValid && (!wantQuad || found.iQuad || !remainingI)) return false;
-            // A consumed final I may already have completed the quad. Only
-            // prune for a missing I while there are still placements left.
-            if (remainingMask !== 0 && wantQuad && !found.iQuad && !remainingI && (!wantB2B || found.b2b || !b2bStillValid)) return false;
-            if (wantCombo && comboStarted && !comboValid) return false;
+            // A branch may become impossible for one filter but still be
+            // useful to another. Only prune when every requested condition is
+            // either already satisfied or impossible from this state.
+            const b2bStillPossible = !wantB2B || !!found.b2b || b2bStillValid;
+            const quadStillPossible = !wantQuad || !!found.iQuad || remainingI;
+            const comboStillPossible = !wantCombo || found.combo.length >= comboLimit || !(comboStarted && !comboValid);
+            if (!b2bStillPossible && !quadStillPossible && !comboStillPossible) return false;
             if (remainingMask === 0) {
               if (!currentBoard.isEmpty()) return false;
               if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = cloneSteps(steps);
               const last = steps[steps.length - 1];
               if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4 && last.allClear) found.iQuad = cloneSteps(steps);
-              if (wantCombo && !found.combo && comboStarted && comboValid) found.combo = cloneSteps(steps);
+              if (wantCombo && comboStarted && comboValid) {
+                const comboKey = steps.map(step => step.targetIndex).join(',');
+                if (!comboSeen.has(comboKey) && found.combo.length < comboLimit) {
+                  comboSeen.add(comboKey);
+                  found.combo.push(cloneSteps(steps));
+                }
+              }
               return isDone();
             }
 
@@ -1795,11 +1813,16 @@
                 const isDifficult = difficultClear(lines, placement.spin || 'none', allClear);
                 const nextB2BValid = b2bStillValid && (lines === 0 || isDifficult);
                 const path = result.pathTo(placement) || [];
-                const frame = frameFor(currentBoard, placement, lines, placement.spin || 'none', path, allClear);
+                const frame = frameFor(currentBoard, placement, target.type, lines, placement.spin || 'none', path, allClear, i);
                 const nextOrigins = updateOrigins(origins, fullRows);
                 const bottomY = Math.max(...wanted.map(cell => cell[1]));
                 const quadFinish = wantQuad && remainingMask === bit && target.type === 'I' && lines === 4 && allClear;
-                const score = (quadFinish ? 10000 : 0) + (isDifficult ? 20 : 0) + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
+                // Combo permits ordinary line clears that break B2B. Search
+                // those routes first so the Combo tab does not keep returning
+                // only the same difficult-clear order as B2B.
+                const ordinaryComboClear = wantCombo && lines > 0 && !isDifficult ? 1000 : 0;
+                const difficultyScore = wantCombo && !wantB2B ? (isDifficult ? 1 : 0) : (isDifficult ? 20 : 0);
+                const score = (quadFinish ? 10000 : 0) + ordinaryComboClear + difficultyScore + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
                 const nextComboStarted = comboStarted || lines > 0;
                 const nextComboValid = comboValid && !(comboStarted && lines === 0);
                 options.push({index:i, board:nextBoard, origins:nextOrigins, frame, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, comboStarted:nextComboStarted, comboValid:nextComboValid, score});
@@ -1822,7 +1845,7 @@
             capped, timedOut, cancelled,
             b2b:found.b2b || null,
             iQuad:found.iQuad || null,
-            combo:found.combo || null
+            combo:found.combo
           };
         }
 
@@ -1851,9 +1874,9 @@
                 foundCount++;
                 self.postMessage({type:'result', kind:'iQuad', code:layout.code, steps:result.iQuad, nodes:result.nodes});
               }
-              if (result.combo) {
+              for (const comboSteps of result.combo) {
                 foundCount++;
-                self.postMessage({type:'result', kind:'combo', code:layout.code, steps:result.combo, nodes:result.nodes});
+                self.postMessage({type:'result', kind:'combo', code:layout.code, steps:comboSteps, nodes:result.nodes});
               }
               if (!result.complete && !result.cancelled) incomplete++;
               if (result.timedOut) timedOut = true;
@@ -1892,18 +1915,32 @@
 
     function convertTetrisWorkoutFrames(frames) {
       return (frames || []).map(frame => {
-        const fieldRows = frame.fieldRows || [];
+        // Keep the worker's canonical top-level fields. The preview adapter
+        // also adds the Fumen-like operation/mino interface, but must not
+        // discard type/cells/fieldRows/lines: the result label, queue filter,
+        // and Fumen exporter all consume those fields directly.
+        const type = frame.type || frame.operation?.type || frame.pieceType || '';
+        const cells = Array.isArray(frame.cells) ? frame.cells.map(cell => cell.slice())
+          : (typeof frame.mino?.positions === 'function' ? frame.mino.positions().map(pos => [pos.x,pos.y]) : []);
+        const fieldRows = Array.isArray(frame.fieldRows) ? frame.fieldRows.map(row => row.slice())
+          : Array.from({length:23}, (_,y) => Array.from({length:10}, (_,x) => frame.field?.at?.(x,y) || ''));
+        const lines = Number(frame.lines ?? frame.__twLines ?? 0);
+        const spin = frame.spin ?? frame.__twSpin ?? 'none';
+        const path = Array.isArray(frame.path) ? frame.path : (Array.isArray(frame.__twPath) ? frame.__twPath : []);
+        const allClear = !!(frame.allClear ?? frame.__twAllClear);
         const field = {at:(x,y) => fieldRows[y]?.[x] || ''};
-        const positions = (frame.cells || []).map(([x,y]) => ({x,y}));
+        const positions = cells.map(([x,y]) => ({x,y}));
         return {
+          ...frame,
+          type, cells, fieldRows, lines, spin, path, allClear,
           field,
-          operation:{type:frame.type},
+          operation:{...(frame.operation || {}),type},
           mino:() => ({positions:() => positions}),
-          __twLines:Number(frame.lines || 0),
-          __twSpin:frame.spin || 'none',
-          __twPath:Array.isArray(frame.path) ? frame.path : [],
-          __twAllClear:!!frame.allClear,
-          __twLabel:`${frame.type} piece${frame.spin && frame.spin !== 'none' ? ` · ${frame.type === 'T' ? 'T-spin' : 'All-spin'} ${frame.spin}` : ''}`
+          __twLines:lines,
+          __twSpin:spin,
+          __twPath:path,
+          __twAllClear:allClear,
+          __twLabel:`${type || 'Unknown'} piece${spin !== 'none' ? ` · ${type === 'T' ? 'T-spin' : 'All-spin'} ${spin}` : ''}`
         };
       });
     }
@@ -1911,8 +1948,11 @@
     async function runTetrisWorkoutSecondLayer(runId, kinds) {
       const sourceResults = state.parsed.unique?.results || [];
       if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from Solution Finder first.');
-      const activeFilters = getActiveSolutionFilters();
-      const selectedResults = activeFilters.length ? sourceResults.filter(result => resultPassesFilters(result, activeFilters)) : sourceResults;
+      // These are source target layouts, not reordered placement sequences.
+      // Known-piece compatibility is a true post-search filter and can only
+      // be evaluated after Tetris Workout has supplied animationFrames.
+      const sourceFilters = getActiveSolutionFilters().filter(filter => filter !== 'knownPieces');
+      const selectedResults = sourceFilters.length ? sourceResults.filter(result => resultPassesFilters(result, sourceFilters)) : sourceResults;
       const layouts = [];
       const seenLayouts = new Set();
       const skipped = [];
@@ -1946,7 +1986,7 @@
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
       $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Solution Finder Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget and at most 6,000 memoized order states per target. This pass permutes each target layout’s piece set and does not simulate the original queue, 7-bag boundaries, or hold feed. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget and at most 6,000 memoized order states per target. This pass permutes each target layout’s piece set; the default post-search filter checks known current/hold/queue/bag constraints but does not replay unknown future draws. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       if (TW?.Search?.search) $('consoleOutput').textContent += 'Tetris Workout Board/Pieces/Search APIs verified in the page context; worker bootstrap created from upstream core modules.\n';
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
@@ -1989,7 +2029,7 @@
           }
           if (message.type === 'result') {
             const steps = convertTetrisWorkoutFrames(message.steps || []);
-            const order = steps.map(step => step.operation.type).join(' → ');
+            const order = steps.map(step => step.type || step.operation.type).join(' → ');
             const lines = steps.reduce((sum, step) => sum + step.__twLines, 0);
             const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
             const last = steps[steps.length - 1];
@@ -1997,7 +2037,7 @@
               ? `All line clears are difficult clears · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
               : message.kind === 'iQuad'
                 ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
-                : `Every placement after the first line clear also clears · Tetris Workout reachability verified`;
+                : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
             appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
             $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
             $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
@@ -2088,7 +2128,10 @@
     }
 
     function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null, animationFrames=null, useOriginalStats=true) {
-      const key = `${kind}|${sourceCode}|${sequence}`;
+      const frameIdentity = animationFrames?.length
+        ? animationFrames.map(frame => `${frame.targetIndex ?? ''}:${(frame.cells || []).map(cell => cell.join(',')).sort().join(';')}:${frame.lines ?? frame.__twLines ?? 0}:${frame.spin ?? frame.__twSpin ?? 'none'}`).join('|')
+        : sequence;
+      const key = `${kind}|${sourceCode}|${frameIdentity}`;
       if (state.evaluationSeen.has(key)) return false;
       state.evaluationSeen.add(key);
       const original = findOriginalUniqueResult(sourceCode) || {};
@@ -2241,6 +2284,7 @@
       if (allKindsComplete) finalStatus.status = 'complete';
       else if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
       state.evaluationStatus = finalStatus;
+      setBusy(false);
       $('abortSearchButton').classList.add('hidden');
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
@@ -2255,6 +2299,8 @@
       if (!state.busy && !extendedRunning && !state.targetWorker) return;
       $('abortSearchButton').disabled = true;
       $('abortSearchButton').textContent = 'Aborting…';
+      $('pathButton').disabled = true;
+      $('pathButton').textContent = 'Aborting…';
       try {
         if (state.targetWorker) {
           state.targetSearchCancelled = true;
@@ -2276,6 +2322,7 @@
       } catch (error) {
         $('abortSearchButton').disabled = false;
         $('abortSearchButton').textContent = 'Abort search';
+        setBusy(false);
         $('resultStatus').textContent = `Could not abort the search: ${error.message}`;
       }
     }
@@ -2380,7 +2427,7 @@
     }
 
     function updateTabs() {
-      const filtered = getActiveSolutionFilters().length > 0;
+      const filtered = state.filters.noDuplicates;
       const buttons = [...$('resultTabs').querySelectorAll('.tab')];
       const minimalButton = buttons.find(button => button.dataset.kind === 'minimal');
       const uniqueButton = buttons.find(button => button.dataset.kind === 'unique');
@@ -2464,9 +2511,8 @@
           if (applied.lines > 0) lineLabel = ` · ${applied.lines}-line clear`;
         } catch (_) {}
       }
-      const pathLabel = page.__twPath?.length ? ` · ${page.__twPath.join(' → ')}` : '';
       const allClearLabel = page.__twAllClear ? ' · Perfect Clear' : '';
-      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}${allClearLabel}${pathLabel}`;
+      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}${allClearLabel}`;
       preview.progressFill.style.width = `${((preview.index + 1) / preview.pages.length) * 100}%`;
       if (preview.playButton) {
         preview.playButton.textContent = preview.playing ? 'Ⅱ' : '▶';
@@ -2566,7 +2612,7 @@
         pane.append(caption, buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11));
         const note = document.createElement('div');
         note.className = 'solution-preview-meta';
-        note.textContent = 'This is the target placement layout, not a reconstructed lock-order animation. The second-layer placement-order search did not recover an animation for this result.';
+        note.textContent = 'Target layout only.';
         pane.append(note);
         wrap.append(pane);
       } catch (error) {
@@ -2576,6 +2622,82 @@
         wrap.append(fallback);
       }
       return wrap;
+    }
+
+
+    function buildTetrisWorkoutFumen(frames, targetCode) {
+      if (!Array.isArray(frames) || !frames.length) return extractFumenCode(targetCode || '');
+      if (!editorCodecReady) return '';
+      const codec = window.PCFinderFumenCodec;
+      const targetPages = codec.decoder.decode(extractFumenCode(targetCode));
+      const templates = targetPages.filter(page => page?.operation && page.flags?.lock !== false);
+      if (!templates.length) throw new Error('Target Fumen has no locked placement templates.');
+      const keyOf = positions => positions.map(pos => `${pos.x},${pos.y}`).sort().join(';');
+      const pages = [];
+      for (let i=0;i<frames.length;i++) {
+        const frame = frames[i];
+        const type = frame.type || frame.operation?.type || frame.pieceType || '';
+        if (!PIECES.includes(type)) throw new Error(`Animation step ${i+1} has no valid piece type.`);
+        const template = templates.find(page => page.operation.type === type);
+        if (!template) throw new Error(`No target Fumen operation template for ${type}.`);
+        const cells = Array.isArray(frame.cells) ? frame.cells
+          : (typeof frame.mino?.positions === 'function' ? frame.mino.positions().map(pos => [pos.x,pos.y]) : []);
+        if (cells.length !== 4) throw new Error(`Animation step ${i+1} (${type}) has no four-cell placement.`);
+        const wanted = keyOf(cells.map(([x,y]) => ({x,y})));
+        let operationPage = null;
+        for (const rotation of FUMEN_ROTATIONS) {
+          for (let y=0;y<23 && !operationPage;y++) for (let x=0;x<10 && !operationPage;x++) {
+            const candidate = Object.create(template);
+            candidate.operation = {type,rotation,x,y};
+            try { if (keyOf(candidate.mino().positions()) === wanted) operationPage = candidate; } catch (_) {}
+          }
+        }
+        if (!operationPage) throw new Error(`Could not encode the ${type} placement coordinates at step ${i+1}.`);
+        // The worker records the pre-lock field, in Fumen's y=0-up-from-floor
+        // row order. Do not reuse a template's mutable Field across pages.
+        if (typeof template.field?.copy !== 'function') throw new Error('Fumen codec cannot clone a target field.');
+        const field = template.field.copy();
+        const fieldRows = Array.isArray(frame.fieldRows) ? frame.fieldRows
+          : Array.from({length:23}, (_,y) => Array.from({length:10}, (_,x) => frame.field?.at?.(x,y) || '_'));
+        for (let y=0;y<23;y++) for (let x=0;x<10;x++) field.set(x,y,fieldRows[y]?.[x] || '_');
+        const lines = Number(frame.lines ?? frame.__twLines ?? 0);
+        const page = {
+          field,
+          operation:{...operationPage.operation},
+          comment:`${type}${lines ? ` · ${lines} line${lines===1?'':'s'}` : ''}`
+        };
+        if (template.flags) page.flags = {...template.flags};
+        pages.push(page);
+      }
+      // The final field-only page makes the perfect-clear end state explicit.
+      const finalField = templates[0].field.copy();
+      for (let y=0;y<23;y++) for (let x=0;x<10;x++) finalField.set(x,y,'_');
+      pages.push({field:finalField,comment:'Perfect Clear'});
+      const encoded = codec.encoder.encode(pages);
+      if (typeof encoded !== 'string' || !/^v115@/i.test(encoded)) throw new Error('Fumen encoder did not return a v115 code.');
+      // Catch malformed generated output immediately rather than offering dead links.
+      const decoded = codec.decoder.decode(encoded);
+      const encodedPlacements = decoded.filter(page => page?.operation && page.flags?.lock !== false);
+      if (encodedPlacements.length !== frames.length) throw new Error(`Fumen round-trip produced ${encodedPlacements.length} placements; expected ${frames.length}.`);
+      for (let i=0;i<frames.length;i++) {
+        const expectedType = frames[i].type || frames[i].operation?.type || frames[i].pieceType;
+        if (encodedPlacements[i].operation.type !== expectedType) throw new Error(`Fumen round-trip changed the piece at step ${i+1}.`);
+        const actual = keyOf(encodedPlacements[i].mino().positions());
+        const expectedCells = frames[i].cells || frames[i].mino?.positions?.().map(pos => [pos.x,pos.y]);
+        if (actual !== keyOf(expectedCells.map(([x,y]) => ({x,y})))) throw new Error(`Fumen round-trip changed the placement at step ${i+1}.`);
+        const expectedRows = frames[i].fieldRows || [];
+        const decodedField = encodedPlacements[i].field;
+        if (!decodedField || typeof decodedField.at !== 'function') throw new Error(`Fumen round-trip lost the board field at step ${i+1}.`);
+        const normalizeCell = value => {
+          const cell = String(value ?? '_').toUpperCase();
+          return cell === 'X' || cell === 'GRAY' ? 'X' : (cell === '_' || cell === 'EMPTY' || cell === '' ? '_' : cell);
+        };
+        for (let y=0;y<23;y++) for (let x=0;x<10;x++) {
+          const expected = normalizeCell(expectedRows[y]?.[x] || '_');
+          if (normalizeCell(decodedField.at(x,y)) !== expected) throw new Error(`Fumen round-trip changed the pre-lock field at step ${i+1}, cell ${x},${y}.`);
+        }
+      }
+      return encoded;
     }
 
     function renderTetrisWorkoutBoard(animationFrames, targetCode) {
@@ -2628,10 +2750,6 @@
           overviewBoard = buildNativeBoard(frames[0].field, null, 'solution-board overview', EDITOR_HEIGHT, 11);
         }
         overviewPane.append(overviewCaption, overviewBoard);
-        const note = document.createElement('div');
-        note.className = 'solution-preview-meta';
-        note.textContent = 'Each frame is a lockable placement found by Tetris Workout’s SRS+ reachability search. The movement sequence includes the rotation / kick path and hard drop.';
-        overviewPane.append(note);
         wrap.append(animationPane, overviewPane);
 
         const preview = {pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true};
@@ -2922,10 +3040,161 @@
     }
 
     function getActiveSolutionFilters() {
-      return state.filters.noDuplicates ? ['noDuplicates'] : [];
+      return [...(state.filters.noDuplicates ? ['noDuplicates'] : []), ...(state.filters.knownPieces ? ['knownPieces'] : [])];
+    }
+
+    function knownPieceOrderIsFeasible(result) {
+      const frames = result.animationFrames;
+      if (!Array.isArray(frames) || !frames.length || $('manualPatternToggle').checked) return true;
+      const inputs = getInputs();
+      const patternInfo = makePattern();
+      if (patternInfo.error) return true;
+      const order = frames.map(frame => frame.type).filter(type => PIECES.includes(type));
+      if (order.length !== frames.length) return false;
+
+      // The initial known sequence is current-piece first when supplied;
+      // otherwise the first visible queue item is the initial active piece,
+      // provided it is inside the current bag. With a zero current-bag
+      // boundary, the active piece is still unknown and the known sequence
+      // begins in the next bag.
+      let queue = inputs.queue.slice();
+      let queueBoundary = inputs.boundary;
+      let active = '*';
+      if (inputs.current) {
+        active = inputs.current;
+        queueBoundary = Math.max(0, inputs.boundary - 1);
+      } else if (queue.length && inputs.boundary > 0) {
+        active = queue.shift();
+        queueBoundary = Math.max(0, inputs.boundary - 1);
+      } else {
+        queueBoundary = 0;
+      }
+      queueBoundary = Math.min(queue.length, queueBoundary);
+
+      const nextBagKnown = inputs.sequence.slice(inputs.boundary);
+      const nextBagPool = PIECES.filter(piece => !nextBagKnown.includes(piece));
+      const allowHold = $('allowHold').checked;
+      const initial = {
+        active,
+        hold:inputs.hold || '',
+        qi:0,
+        pool:patternInfo.currentRemaining.slice(),
+        stage:'current',
+        nextLeft:patternInfo.unknownNextCount || 0,
+        thirdLeft:patternInfo.thirdBagCount || 0
+      };
+
+      // Return every legal next active piece and the stream state after that
+      // draw. Known queue entries retain their order; unknown pieces are drawn
+      // without replacement within their own 7-bag.
+      const advance = (hold, qi, pool, stage, nextLeft, thirdLeft) => {
+        if (stage === 'current') {
+          if (qi < queueBoundary) return [{active:queue[qi],hold,qi:qi+1,pool,stage,nextLeft,thirdLeft}];
+          if (pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
+          if (qi < queue.length) return [{active:queue[qi],hold,qi:qi+1,pool:nextBagPool.slice(),stage:'next',nextLeft,thirdLeft}];
+          if (nextLeft > 0) return [{active:'*',hold,qi,pool:nextBagPool.slice(),stage:'next',nextLeft,thirdLeft}];
+          if (thirdLeft > 0) return [{active:'*',hold,qi,pool:PIECES.slice(),stage:'third',nextLeft,thirdLeft}];
+          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
+        }
+        if (stage === 'next') {
+          if (qi < queue.length) return [{active:queue[qi],hold,qi:qi+1,pool,stage,nextLeft,thirdLeft}];
+          if (nextLeft > 0 && pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
+          if (thirdLeft > 0) return [{active:'*',hold,qi,pool:PIECES.slice(),stage:'third',nextLeft,thirdLeft}];
+          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
+        }
+        if (stage === 'third') {
+          if (thirdLeft > 0 && pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
+          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
+        }
+        return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
+      };
+      const consumeUnknown = (stage, nextLeft, thirdLeft) => ({
+        nextLeft:stage === 'next' ? nextLeft - 1 : nextLeft,
+        thirdLeft:stage === 'third' ? thirdLeft - 1 : thirdLeft
+      });
+      let states = [initial];
+      for (const wanted of order) {
+        const next = new Map();
+        const add = st => {
+          const key = [st.active,st.hold,st.qi,st.pool.join(''),st.stage,st.nextLeft,st.thirdLeft].join('|');
+          next.set(key,st);
+        };
+        const placeActive = st => {
+          if (st.active === wanted) {
+            for (const n of advance(st.hold,st.qi,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
+          } else if (st.active === '*' && st.pool.includes(wanted)) {
+            const remaining = st.pool.filter(piece => piece !== wanted);
+            const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
+            for (const n of advance(st.hold,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
+          }
+        };
+        for (const st of states) {
+          placeActive(st);
+          if (!allowHold) continue;
+
+          // Swap a matching preloaded/stored piece into the active slot.
+          if (st.hold === wanted) {
+            if (st.active === '*') {
+              for (const stored of st.pool) {
+                const remaining = st.pool.filter(piece => piece !== stored);
+                const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
+                for (const n of advance(stored,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
+              }
+            } else if (st.active && st.active !== '*') {
+              for (const n of advance(st.active,st.qi,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
+            }
+          }
+
+          // With an empty hold slot, stash the active piece and lock the next
+          // known queue piece when it matches the desired placement.
+          if (!st.hold && st.qi < queue.length && queue[st.qi] === wanted &&
+              !(st.stage === 'current' && st.qi >= queueBoundary && st.pool.length)) {
+            if (st.active === '*') {
+              for (const stored of st.pool) {
+                const remaining = st.pool.filter(piece => piece !== stored);
+                const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
+                for (const n of advance(stored,st.qi+1,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
+              }
+            } else if (st.active && st.active !== '*') {
+              for (const n of advance(st.active,st.qi+1,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
+            }
+          }
+
+          // Hold an unknown active piece, draw the desired piece from the
+          // remaining bag pool, then continue with the held piece stored.
+          if (!st.hold && st.active === '*' && st.pool.includes(wanted) &&
+              (st.qi >= queue.length || (st.stage === 'current' && st.qi >= queueBoundary))) {
+            const afterWanted = st.pool.filter(piece => piece !== wanted);
+            const wantedLeft = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
+            for (const stored of afterWanted) {
+              const afterStored = afterWanted.filter(piece => piece !== stored);
+              const storedLeft = consumeUnknown(st.stage,wantedLeft.nextLeft,wantedLeft.thirdLeft);
+              for (const n of advance(stored,st.qi,afterStored,st.stage,storedLeft.nextLeft,storedLeft.thirdLeft)) add(n);
+            }
+          }
+
+          // Hold a known active piece, draw and lock the desired unknown piece.
+          // Only that one draw is consumed; do not silently skip another bag piece.
+          if (!st.hold && st.active && st.active !== '*' && st.qi >= queue.length &&
+              st.pool.includes(wanted) &&
+              ((st.stage === 'current' && st.qi >= queueBoundary) ||
+               (st.stage === 'next' && st.nextLeft > 0) ||
+               (st.stage === 'third' && st.thirdLeft > 0))) {
+            const remaining = st.pool.filter(piece => piece !== wanted);
+            const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
+            for (const n of advance(st.active,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
+          }
+        }
+        states = [...next.values()];
+        if (!states.length) return false;
+      }
+      return states.length > 0;
     }
 
     function resultPassesFilters(result, filters) {
+      if (!filters.length) return true;
+      if (filters.includes('knownPieces') && !knownPieceOrderIsFeasible(result)) return false;
+      filters = filters.filter(filter => filter !== 'knownPieces');
       if (!filters.length) return true;
       const code = extractFumenCode(result.href);
       // Duplicate-piece filtering depends only on the multiset of placement
@@ -2974,7 +3243,7 @@
         if (state.evaluationKinds.includes(kind) && ['queued','running'].includes(status)) {
           const stage = state.evaluationStatus?.currentKind || '';
           $('resultSubheading').textContent = `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} target layouts checked · ${orders.toLocaleString()} reachability states recorded.`;
-          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Searching reachable placement orders…<div class="small muted" style="margin-top:7px">Tetris Workout is testing each target layout with SRS+ movement, rotation kicks, T-spins and all-spin detection. Verified paths will include an animation. The original queue and hold are not simulated in this second layer. You can switch tabs or close the results modal without stopping it.</div></div>`;
+          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Searching reachable placement orders…<div class="small muted" style="margin-top:7px">Checking reachable placement orders. Queue and hold compatibility is handled by the filter above.</div></div>`;
         } else if (status === 'error' || searchError) {
           $('resultSubheading').textContent = `Search error${searchError ? `: ${searchError}` : ''}`;
           $('solutionGrid').innerHTML = '<div class="filter-empty">Tetris Workout could not complete this second-layer search. Check the Solver console for details.</div>';
@@ -2990,7 +3259,6 @@
         }
         $('loadMoreButton').classList.add('hidden');
         $('filterSummary').textContent = 'No results to filter';
-        $('filterCount').textContent = String(getActiveSolutionFilters().length);
         return;
       }
       const specialRunning = !!state.specialParsed[state.kind] && ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
@@ -2999,7 +3267,7 @@
         const total = state.evaluationStatus?.totalCandidates || 0;
         $('resultMetrics').innerHTML = '';
         $('resultSubheading').textContent = 'Searching alternative reachable placement orders…';
-        $('solutionGrid').innerHTML = '<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Tetris Workout search is active<div class="small muted" style="margin-top:7px">Live progress and diagnostics are available under Solver console output. You can switch tabs or close the results modal without stopping the search.</div></div>';
+        $('solutionGrid').innerHTML = '<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Tetris Workout search is active</div>';
         $('loadMoreButton').classList.add('hidden');
         return;
       }
@@ -3013,7 +3281,7 @@
         const total = state.evaluationStatus?.totalCandidates || 0;
         const elapsed = Number(state.evaluationStatus?.elapsedMs || 0) / 1000;
         $('resultMetrics').innerHTML = `
-          <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Verified target layouts</div></div>
+          <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Reachable placement orders</div></div>
           <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Candidate layouts checked</div></div>
           <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Reachability search states</div></div>
           <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Second-layer time</div></div>`;
@@ -3037,14 +3305,16 @@
           ? `Search failed${searchError ? `: ${searchError}` : ''}`
           : data.results.length === 0 && !running && !partial && kindStatus === 'complete'
             ? 'Search complete · no reachable placement order matched the fully explored target layouts.'
-            : `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'target layout' : 'target layouts'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} reachability states` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
+            : `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'placement order' : 'placement orders'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} reachability states` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
       } else {
         $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
       if (data.allHref) {
+        const allCode = extractFumenCode(data.allHref);
         $('allSolutionsLink').href = fumenViewerUrl(data.allHref);
-        $('allSolutionsLink').classList.remove('hidden');
-      } else $('allSolutionsLink').classList.add('hidden');
+        $('allSolutionsHarddropLink').href = `https://harddrop.com/fumen/#?${allCode}`;
+        $('allSolutionsLink').classList.remove('hidden'); $('allSolutionsHarddropLink').classList.remove('hidden');
+      } else { $('allSolutionsLink').classList.add('hidden'); $('allSolutionsHarddropLink').classList.add('hidden'); }
 
       const activeFilters = getActiveSolutionFilters();
       let matched = 0;
@@ -3065,7 +3335,6 @@
         filteredByGroup.set(group.key, filtered);
         matched += filtered.length;
       }
-      $('filterCount').textContent = String(activeFilters.length);
       $('filterSummary').textContent = activeFilters.length
         ? `${matched.toLocaleString()} / ${data.results.length.toLocaleString()} match${unknown ? ` · ${unknown.toLocaleString()} not analyzable` : ''}`
         : 'All solutions';
@@ -3086,6 +3355,9 @@
           ? `${filteredResults.length.toLocaleString()} / ${group.results.length.toLocaleString()} solutions`
           : `${group.results.length.toLocaleString()} solutions`;
         head.append(title,count);
+        head.setAttribute('role','button'); head.tabIndex=0; head.setAttribute('aria-expanded','true');
+        const toggleCategory = () => { category.classList.toggle('collapsed'); head.setAttribute('aria-expanded', String(!category.classList.contains('collapsed'))); };
+        head.addEventListener('click', toggleCategory); head.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCategory(); } });
         category.append(head);
         if (!filteredResults.length) {
           const empty = document.createElement('div');
@@ -3107,7 +3379,7 @@
           top.className = 'solution-top';
           const name = document.createElement('div');
           name.className = 'solution-name';
-          name.textContent = r.description || `Solution ${i+1}`;
+          name.textContent = r.engine === 'tetris-workout' ? `${r.sequenceLabel || 'Placement order'}: ${(r.animationFrames || []).map(frame => frame.type).join(' → ')}` : (r.description || `Solution ${i+1}`);
           const stats = document.createElement('div');
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
@@ -3130,14 +3402,24 @@
           const foot = document.createElement('div');
           foot.className = 'solution-foot';
           const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
-          if (r.sequence) {
+          if (r.sequence && r.engine !== 'tetris-workout') {
             const order = document.createElement('span');
             order.className = 'solution-count';
-            order.textContent = `${r.sequenceLabel || 'Queue'}: ${r.sequence}${r.verification ? ` · ${r.verification}` : ''}`;
+            order.textContent = `${r.sequenceLabel || 'Queue'}: ${r.sequence}`;
             foot.append(rank,order);
           } else foot.append(rank);
-          const link = document.createElement('a'); link.href = fumenViewerUrl(r.href); link.target = '_blank'; link.rel = 'noopener'; link.textContent = r.overviewOnly ? 'Open original path' : 'Open Fumen';
-          foot.append(link);
+          let resultFumen = '';
+          if (r.animationFrames?.length) {
+            try { resultFumen = buildTetrisWorkoutFumen(r.animationFrames, r.sourceCode || r.href); }
+            catch (error) { console.warn('Could not encode Tetris Workout path as Fumen:', error); }
+          } else resultFumen = extractFumenCode(r.href) || '';
+          if (resultFumen) {
+            const jpLink = document.createElement('a'); jpLink.href = fumenViewerUrl(resultFumen); jpLink.target = '_blank'; jpLink.rel = 'noopener'; jpLink.textContent = 'Open Fumen (JP)';
+            const hdLink = document.createElement('a'); hdLink.href = `https://harddrop.com/fumen/#?${resultFumen}`; hdLink.target = '_blank'; hdLink.rel = 'noopener'; hdLink.textContent = 'Open in Harddrop';
+            foot.append(jpLink, document.createTextNode(' · '), hdLink);
+          } else {
+            const unavailable = document.createElement('span'); unavailable.textContent = 'Fumen unavailable'; foot.append(unavailable);
+          }
           article.append(foot);
           cards.append(article);
         });
@@ -3174,8 +3456,8 @@
     $('queueQuickInput').addEventListener('input', () => { applyQuickQueueInput(); scheduleProbabilityUpdate(); });
     $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
     for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
-    $('pathButton').addEventListener('click', () => runSolver('path'));
-    $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
+    $('pathButton').addEventListener('click', () => { if (state.busy || state.targetWorker || state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''))) abortCurrentSearch(); else runSolver('path'); });
+    $('connectionButton').addEventListener('click', () => chooseFolder());
     $('viewResultsButton').addEventListener('click', () => {
       if ($('resultsModal').classList.contains('hidden')) showResultArea();
       else hideResultArea();
@@ -3205,43 +3487,12 @@
       if (!btn) return;
       state.kind = btn.dataset.kind; state.visibleLimit = 12; updateTabs(); renderPathResults();
     });
-    $('filterNoDuplicates').addEventListener('change', () => {
+    for (const id of ['filterNoDuplicates','filterKnownPieces']) $(id).addEventListener('change', () => {
       state.filters.noDuplicates = $('filterNoDuplicates').checked;
+      state.filters.knownPieces = $('filterKnownPieces').checked;
       state.visibleLimit = 12;
       updateTabs();
       renderPathResults();
-    });
-    const filterMenu = $('filterMenu');
-    const filterPanel = $('filterMenuPanel');
-    const placeFilterPanel = () => {
-      if (!filterMenu?.open || !filterPanel?.classList.contains('filter-menu-panel-floating')) return;
-      const anchor = filterMenu.querySelector('summary');
-      const rect = anchor.getBoundingClientRect();
-      const width = Math.min(340, window.innerWidth - 24);
-      filterPanel.style.width = `${width}px`;
-      filterPanel.style.maxHeight = `${Math.max(180, Math.min(560, window.innerHeight * .7))}px`;
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      const estimatedHeight = Math.min(filterPanel.scrollHeight || 210, window.innerHeight * .7);
-      let top = rect.bottom + 8;
-      if (top + estimatedHeight > window.innerHeight - 12) top = Math.max(12, rect.top - estimatedHeight - 8);
-      filterPanel.style.left = `${left}px`;
-      filterPanel.style.top = `${top}px`;
-    };
-    filterMenu.addEventListener('toggle', () => {
-      if (filterMenu.open) {
-        if (!filterPanel.classList.contains('filter-menu-panel-floating')) document.body.appendChild(filterPanel);
-        filterPanel.classList.add('filter-menu-panel-floating');
-        placeFilterPanel();
-      } else {
-        filterPanel.classList.remove('filter-menu-panel-floating');
-        filterPanel.style.left = filterPanel.style.top = filterPanel.style.width = filterPanel.style.maxHeight = '';
-        filterMenu.appendChild(filterPanel);
-      }
-    });
-    window.addEventListener('resize', placeFilterPanel);
-    window.addEventListener('scroll', placeFilterPanel, true);
-    document.addEventListener('click', event => {
-      if (filterMenu && filterMenu.open && !filterMenu.contains(event.target) && !filterPanel.contains(event.target)) filterMenu.open = false;
     });
     $('loadMoreButton').addEventListener('click', () => { state.visibleLimit += 12; renderPathResults(); });
     $('openOutputButton').addEventListener('click', async () => {
