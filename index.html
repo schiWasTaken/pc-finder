@@ -2710,7 +2710,7 @@
         animationPane.className = 'solution-animation-pane';
         const animationCaption = document.createElement('div');
         animationCaption.className = 'solution-preview-caption';
-        animationCaption.textContent = 'Tetris Workout · reachable placement steps';
+        animationCaption.textContent = 'placement steps';
         const board = buildNativeBoard(frames[0].field, frames[0]);
         const controls = document.createElement('div');
         controls.className = 'solution-preview-controls';
@@ -2739,7 +2739,7 @@
         overviewPane.className = 'solution-overview-pane';
         const overviewCaption = document.createElement('div');
         overviewCaption.className = 'solution-preview-caption';
-        overviewCaption.textContent = 'Target PC layout';
+        overviewCaption.textContent = 'PC Setup';
         let overviewBoard;
         try {
           const pages = window.PCFinderFumenCodec.decoder.decode(targetCode);
