@@ -23,6 +23,8 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -39,6 +41,7 @@ public class PcfinderServer {
     private static final int PORT = 8765;
     private static final String PIECES = "IOTSZLJ";
     private static final Pattern FUMEN_PATTERN = Pattern.compile("^v115@[A-Za-z0-9+/?=._-]+$");
+    private static final Pattern FUMEN_FIND_PATTERN = Pattern.compile("v115@[A-Za-z0-9+/?=._-]+");
     private static final Pattern PATTERN_PATTERN = Pattern.compile("^[\\x20-\\x7E\\r\\n\\t]+$");
 
     private final Path appDir;
@@ -46,6 +49,7 @@ public class PcfinderServer {
     private final Path profilesFile;
     private final Map<String, RunInfo> runs = new ConcurrentHashMap<String, RunInfo>();
     private final Map<String, ActiveRun> activeRuns = new ConcurrentHashMap<String, ActiveRun>();
+    private final Map<String, EvaluationJob> evaluationJobs = new ConcurrentHashMap<String, EvaluationJob>();
     private final Map<String, Boolean> cancelRequests = new ConcurrentHashMap<String, Boolean>();
     private volatile Install install;
 
@@ -118,6 +122,18 @@ public class PcfinderServer {
             }
             if ("POST".equals(method) && "/api/run".equals(path)) {
                 handleRun(exchange);
+                return;
+            }
+            if ("POST".equals(method) && "/api/evaluate".equals(path)) {
+                handleEvaluationStart(exchange);
+                return;
+            }
+            if ("POST".equals(method) && "/api/evaluate-cancel".equals(path)) {
+                handleEvaluationCancel(exchange);
+                return;
+            }
+            if ("GET".equals(method) && "/api/evaluate-status".equals(path)) {
+                handleEvaluationStatus(exchange);
                 return;
             }
             if ("POST".equals(method) && "/api/cancel".equals(path)) {
@@ -370,27 +386,30 @@ public class PcfinderServer {
         }
         String commandLine = current.batch.getFileName().toString() + " " + String.join(" ", args);
         Path pidFile = outputDir.resolve("wrapper-process.pid");
-        String psScript = buildPowerShellScript(current, args, pidFile);
-        String encodedScript = java.util.Base64.getEncoder().encodeToString(psScript.getBytes(StandardCharsets.UTF_16LE));
+        Path scriptFile = writePowerShellScript(current, args, pidFile);
         long start = System.currentTimeMillis();
-        ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedScript);
-        pb.directory(current.workingDir.toFile());
-        pb.redirectErrorStream(true);
-        Process process = pb.start();
-        ActiveRun active = new ActiveRun(process, pidFile);
-        activeRuns.put(requestId, active);
-        if (cancelRequests.containsKey(requestId)) terminateActiveRun(active);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         int exitCode;
         try {
-            try (InputStream in = process.getInputStream()) {
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = in.read(buffer)) != -1) output.write(buffer, 0, read);
+            ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptFile.toString());
+            pb.directory(current.workingDir.toFile());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            ActiveRun active = new ActiveRun(process, pidFile);
+            activeRuns.put(requestId, active);
+            if (cancelRequests.containsKey(requestId)) terminateActiveRun(active);
+            try {
+                try (InputStream in = process.getInputStream()) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) output.write(buffer, 0, read);
+                }
+                exitCode = process.waitFor();
+            } finally {
+                activeRuns.remove(requestId);
             }
-            exitCode = process.waitFor();
         } finally {
-            activeRuns.remove(requestId);
+            deleteTemporaryScript(scriptFile);
         }
         boolean cancelled = cancelRequests.remove(requestId) != null;
         long elapsed = System.currentTimeMillis() - start;
@@ -404,7 +423,7 @@ public class PcfinderServer {
         }
         Path unique = outputDir.resolve("path_unique.html");
         Path minimal = outputDir.resolve("path_minimal.html");
-        RunInfo info = new RunInfo(outputDir, unique, minimal, console, mode);
+        RunInfo info = new RunInfo(outputDir, unique, minimal, console, mode, patternRel, fieldRel, page, hold, drop, clearLines, threads);
         runs.put(runId, info);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("runId", runId);
@@ -419,6 +438,287 @@ public class PcfinderServer {
         result.put("uniqueAvailable", Files.isRegularFile(unique));
         result.put("minimalAvailable", Files.isRegularFile(minimal));
         sendJson(exchange, 200, result);
+    }
+
+    private void handleEvaluationStart(HttpExchange exchange) throws Exception {
+        Map<String, String> form = parseForm(readBody(exchange));
+        String runId = form.getOrDefault("runId", "").trim();
+        RunInfo info = runs.get(runId);
+        if (info == null || !"path".equals(info.mode)) {
+            sendJson(exchange, 404, mapOf("error", "A completed path search is required before extended evaluation."));
+            return;
+        }
+        if (!Files.isRegularFile(info.unique)) {
+            sendJson(exchange, 400, mapOf("error", "The Unique path results are unavailable."));
+            return;
+        }
+        Install current = validInstall();
+        if (current == null) {
+            sendJson(exchange, 400, mapOf("error", "Solution Finder is not configured."));
+            return;
+        }
+        Set<String> requested = new LinkedHashSet<String>();
+        String kinds = form.getOrDefault("kinds", "");
+        for (String kind : kinds.split(",")) {
+            String value = kind.trim();
+            if ("b2b".equals(value) || "combo".equals(value) || "iQuad".equals(value)) requested.add(value);
+        }
+        if (requested.isEmpty()) {
+            sendJson(exchange, 400, mapOf("error", "Select at least one extended search option."));
+            return;
+        }
+        String html = new String(Files.readAllBytes(info.unique), StandardCharsets.UTF_8);
+        List<String> candidates = extractFumenCodes(html);
+        if (candidates.isEmpty()) {
+            sendJson(exchange, 400, mapOf("error", "No Fumen solutions were found in the Unique output."));
+            return;
+        }
+        String jobId = UUID.randomUUID().toString().replace("-", "");
+        EvaluationJob job = new EvaluationJob(jobId, runId, candidates.size(), requested);
+        evaluationJobs.put(jobId, job);
+        Thread worker = new Thread(() -> runEvaluation(job, info, current, candidates), "PCFinder-Evaluation-" + jobId.substring(0, 8));
+        worker.setDaemon(true);
+        worker.start();
+        sendJson(exchange, 200, mapOf("jobId", jobId, "totalCandidates", candidates.size(), "kinds", new ArrayList<String>(requested)));
+    }
+
+    private void handleEvaluationStatus(HttpExchange exchange) throws IOException {
+        Map<String, String> query;
+        try {
+            query = parseForm(exchange.getRequestURI().getRawQuery() == null ? "" : exchange.getRequestURI().getRawQuery());
+        } catch (Exception e) {
+            sendJson(exchange, 400, mapOf("error", "Invalid job query."));
+            return;
+        }
+        EvaluationJob job = evaluationJobs.get(query.get("jobId"));
+        if (job == null) {
+            sendJson(exchange, 404, mapOf("error", "Unknown extended-search job."));
+            return;
+        }
+        sendJson(exchange, 200, job.snapshot());
+    }
+
+    private void handleEvaluationCancel(HttpExchange exchange) throws Exception {
+        Map<String, String> form = parseForm(readBody(exchange));
+        EvaluationJob job = evaluationJobs.get(form.get("jobId"));
+        if (job == null) { sendJson(exchange, 404, mapOf("error", "Unknown extended-search job.")); return; }
+        job.cancelled = true;
+        ActiveRun active = job.activeRun;
+        if (active != null) terminateActiveRun(active);
+        synchronized (job) { job.addLog("Abort requested by user."); }
+        sendJson(exchange, 200, mapOf("accepted", true, "processFound", active != null));
+    }
+
+    private void runEvaluation(EvaluationJob job, RunInfo info, Install current, List<String> candidates) {
+        try {
+            synchronized (job) {
+                job.currentKind = "Enumerating chronological paths";
+                job.addLog("Starting exhaustive Path CSV pass. Unique HTML candidates=" + candidates.size() + "; using --format csv --key pattern to retain each queue's solution Fumens.");
+                for (String kind : job.kinds) job.kindStatus.put(kind, "running");
+            }
+            String baseName = "extended_all_paths_" + job.id.substring(0, 8);
+            String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName;
+            String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+            Path pidFile = info.outputDir.resolve(baseName + ".pid");
+            List<String> args = new ArrayList<String>();
+            args.add("path");
+            args.add("--page"); args.add(String.valueOf(info.page));
+            args.add("--field-path"); args.add(info.fieldRel);
+            args.add("--clear-line"); args.add(String.valueOf(info.clearLines));
+            args.add("--patterns-path"); args.add(info.patternRel);
+            args.add("--hold"); args.add(info.hold);
+            args.add("--drop"); args.add(info.drop);
+            args.add("--threads"); args.add(String.valueOf(info.threads));
+            args.add("--format"); args.add("csv");
+            args.add("--key"); args.add("pattern");
+            args.add("--output-base"); args.add(outputRel);
+            args.add("--log-path"); args.add(logRel);
+            CommandResult command = runSFinderCommand(current, args, pidFile, job);
+            if (job.cancelled) {
+                synchronized (job) { job.addLog("Path CSV enumeration was cancelled."); }
+            } else if (command.exitCode != 0) {
+                throw new IOException("Solution Finder path CSV exited with code " + command.exitCode + ": " + tail(command.output, 1200));
+            } else {
+                Path csv = current.workingDir.resolve(outputRel.replace('\\', File.separatorChar) + ".csv");
+                if (!Files.isRegularFile(csv)) {
+                    try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(info.outputDir, baseName + "*.csv")) {
+                        for (Path found : stream) { csv = found; break; }
+                    }
+                }
+                if (!Files.isRegularFile(csv)) throw new IOException("Path CSV completed but no " + baseName + "*.csv file was found in " + info.outputDir);
+                String csvText = new String(Files.readAllBytes(csv), StandardCharsets.UTF_8);
+                Map<String, List<String>> paths = parsePathPatternCsv(csvText);
+                int total = paths.size();
+                synchronized (job) {
+                    job.totalCandidates = total;
+                    job.addLog("Path CSV parsed: " + total + " distinct chronological Fumen paths across " + countRows(csv) + " queue rows.");
+                    for (String kind : job.kinds) {
+                        List<Map<String, Object>> target = job.results.get(kind);
+                        for (Map.Entry<String, List<String>> entry : paths.entrySet()) {
+                            target.add(mapOf("sourceCode", entry.getKey(), "sequences", entry.getValue(), "mode", "path-csv-pattern"));
+                        }
+                        job.processedByKind.put(kind, total);
+                        job.checkedOrdersByKind.put(kind, countRows(csv));
+                        job.addLog(kind + ": published " + total + " chronological paths for browser-side replay verification.");
+                        job.kindStatus.put(kind, "complete");
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            job.error = error.getMessage() == null ? error.toString() : error.getMessage();
+            synchronized (job) { job.addLog("ERROR: " + job.error); }
+        } finally {
+            job.activeRun = null;
+            job.done = true;
+            if (job.cancelled) job.status = "cancelled";
+            else if (job.error != null && !job.error.isEmpty()) job.status = "error";
+            else job.status = "complete";
+            synchronized (job) {
+                for (String kind : job.kinds) if ("running".equals(job.kindStatus.get(kind))) job.kindStatus.put(kind, job.cancelled ? "cancelled" : (job.error.isEmpty() ? "complete" : "error"));
+            }
+        }
+    }
+
+    private static Map<String, List<String>> parsePathPatternCsv(String csv) {
+        Map<String, List<String>> result = new LinkedHashMap<String, List<String>>();
+        if (csv == null) return result;
+        String[] lines = csv.split("\\r?\\n");
+        for (int row = 1; row < lines.length; row++) {
+            String line = lines[row].trim();
+            if (line.isEmpty()) continue;
+            String[] columns = line.split(",", 5);
+            if (columns.length < 5) continue;
+            String queue = columns[0].replace("\"", "").trim().toUpperCase();
+            if (!queue.matches("[IOTSZLJ]+")) continue;
+            java.util.regex.Matcher matcher = FUMEN_FIND_PATTERN.matcher(columns[4]);
+            while (matcher.find()) {
+                String code = matcher.group();
+                List<String> queues = result.get(code);
+                if (queues == null) { queues = new ArrayList<String>(); result.put(code, queues); }
+                if (!queues.contains(queue)) queues.add(queue);
+            }
+        }
+        return result;
+    }
+
+    private CommandResult runSFinderCommand(Install current, List<String> args, Path pidFile, EvaluationJob job) throws Exception {
+        Path scriptFile = writePowerShellScript(current, args, pidFile);
+        try {
+            ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptFile.toString());
+            pb.directory(current.workingDir.toFile());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            ActiveRun active = new ActiveRun(process, pidFile);
+            job.activeRun = active;
+            if (job.cancelled) terminateActiveRun(active);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.write((line + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) synchronized (job) { job.addLog("SFinder: " + tail(trimmed, 260)); }
+                }
+            }
+            int exitCode = process.waitFor();
+            job.activeRun = null;
+            return new CommandResult(exitCode, new String(output.toByteArray(), StandardCharsets.UTF_8));
+        } finally {
+            job.activeRun = null;
+            deleteTemporaryScript(scriptFile);
+        }
+    }
+
+    private static List<String> extractFumenCodes(String html) {
+        Set<String> found = new LinkedHashSet<String>();
+        java.util.regex.Matcher links = Pattern.compile("v115@[A-Za-z0-9+/?=._-]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        while (links.find()) {
+            String code = links.group();
+            while (code.endsWith(")") || code.endsWith(".") || code.endsWith(",") || code.endsWith(";")) code = code.substring(0, code.length() - 1);
+            if (FUMEN_PATTERN.matcher(code).matches()) found.add(code);
+        }
+        return new ArrayList<String>(found);
+    }
+
+    private static Map<String, List<String>> parseCoverResults(String csv, List<String> candidates) {
+        Map<String, List<String>> results = new LinkedHashMap<String, List<String>>();
+        for (String candidate : candidates) results.put(candidate, new ArrayList<String>());
+        if (csv == null || csv.trim().isEmpty()) return results;
+        String[] lines = csv.split("\\r?\\n");
+        if (lines.length < 2) return results;
+        String[] header = lines[0].trim().split(",");
+        Map<Integer, String> columnCandidates = new LinkedHashMap<Integer, String>();
+        // Cover documents one output column per --tetfu argument, in input
+        // order. Prefer that positional mapping (it also handles duplicate or
+        // normalized Fumen headers); fall back to exact header matching only
+        // if a solver build changes the number of columns.
+        if (header.length == candidates.size() + 1) {
+            for (int i = 0; i < candidates.size(); i++) columnCandidates.put(i + 1, candidates.get(i));
+        } else {
+            for (int column = 1; column < header.length; column++) {
+                String headerCode = header[column].trim();
+                for (String candidate : candidates) {
+                    if (headerCode.equals(candidate) || headerCode.endsWith(candidate.replace("v115@", ""))) {
+                        columnCandidates.put(column, candidate);
+                        break;
+                    }
+                }
+            }
+        }
+        for (int lineIndex = 1; lineIndex < lines.length; lineIndex++) {
+            String line = lines[lineIndex].trim();
+            if (line.isEmpty()) continue;
+            String[] columns = line.split(",");
+            if (columns.length == 0) continue;
+            String sequence = columns[0].trim().toUpperCase();
+            if (!sequence.matches("[IOTSZLJ]+")) continue;
+            for (Map.Entry<Integer, String> entry : columnCandidates.entrySet()) {
+                int column = entry.getKey();
+                if (column < columns.length && "O".equalsIgnoreCase(columns[column].trim())) {
+                    List<String> list = results.get(entry.getValue());
+                    if (list != null && !list.contains(sequence)) list.add(sequence);
+                }
+            }
+        }
+        return results;
+    }
+
+    private static int countRows(Path csv) {
+        try { if (Files.isRegularFile(csv)) return Math.max(0, Files.readAllLines(csv, StandardCharsets.UTF_8).size() - 1); }
+        catch (Exception ignored) {}
+        return 0;
+    }
+
+    private static String tail(String value, int max) {
+        if (value == null || value.length() <= max) return value == null ? "" : value;
+        return value.substring(value.length() - max);
+    }
+
+    private Path writePowerShellScript(Install current, List<String> args, Path pidFile) throws IOException {
+        String psScript = buildPowerShellScript(current, args, pidFile);
+        Path scriptDir = pidFile.toAbsolutePath().getParent();
+        if (scriptDir == null) throw new IOException("Could not determine a directory for the temporary PowerShell script.");
+        Files.createDirectories(scriptDir);
+        // Give concurrent searches separate scripts and keep the command line
+        // short: PowerShell receives only this temporary file path, never the
+        // potentially huge Fumen/argument payload.
+        Path scriptFile = Files.createTempFile(scriptDir, "pcf-", ".ps1");
+        byte[] utf8 = psScript.getBytes(StandardCharsets.UTF_8);
+        byte[] withBom = new byte[utf8.length + 3];
+        withBom[0] = (byte) 0xEF; withBom[1] = (byte) 0xBB; withBom[2] = (byte) 0xBF;
+        System.arraycopy(utf8, 0, withBom, 3, utf8.length);
+        try {
+            Files.write(scriptFile, withBom);
+            return scriptFile;
+        } catch (IOException error) {
+            deleteTemporaryScript(scriptFile);
+            throw error;
+        }
+    }
+
+    private void deleteTemporaryScript(Path scriptFile) {
+        try { Files.deleteIfExists(scriptFile); }
+        catch (IOException ignored) { /* A stale temporary script is harmless and can be removed later. */ }
     }
 
     private String buildPowerShellScript(Install current, List<String> args, Path pidFile) {
@@ -551,19 +851,26 @@ public class PcfinderServer {
         return b.append('"').toString();
     }
 
-    private static String toJson(Map<String, Object> map) {
-        StringBuilder b = new StringBuilder("{");
-        boolean first = true;
-        for (Map.Entry<String, Object> entry : map.entrySet()) {
-            if (!first) b.append(',');
-            first = false;
-            b.append(jsonEscape(entry.getKey())).append(':');
-            Object v = entry.getValue();
-            if (v == null) b.append("null");
-            else if (v instanceof Number || v instanceof Boolean) b.append(v.toString());
-            else b.append(jsonEscape(String.valueOf(v)));
+    private static String toJson(Map<String, Object> map) { return jsonValue(map); }
+
+    private static String jsonValue(Object value) {
+        if (value == null) return "null";
+        if (value instanceof Number || value instanceof Boolean) return value.toString();
+        if (value instanceof Map) {
+            StringBuilder b = new StringBuilder("{"); boolean first = true;
+            for (Object item : ((Map<?, ?>) value).entrySet()) {
+                Map.Entry<?, ?> entry = (Map.Entry<?, ?>) item;
+                if (!first) b.append(','); first = false;
+                b.append(jsonEscape(String.valueOf(entry.getKey()))).append(':').append(jsonValue(entry.getValue()));
+            }
+            return b.append('}').toString();
         }
-        return b.append('}').toString();
+        if (value instanceof Iterable) {
+            StringBuilder b = new StringBuilder("["); boolean first = true;
+            for (Object item : (Iterable<?>) value) { if (!first) b.append(','); first = false; b.append(jsonValue(item)); }
+            return b.append(']').toString();
+        }
+        return jsonEscape(String.valueOf(value));
     }
 
     private static void serveFile(HttpExchange exchange, Path file, String type) throws IOException {
@@ -596,9 +903,58 @@ public class PcfinderServer {
 
     private static class RunInfo {
         final Path outputDir, unique, minimal;
-        final String console, mode;
-        RunInfo(Path outputDir, Path unique, Path minimal, String console, String mode) {
+        final String console, mode, patternRel, fieldRel, hold, drop;
+        final int page, clearLines, threads;
+        RunInfo(Path outputDir, Path unique, Path minimal, String console, String mode, String patternRel, String fieldRel, int page, String hold, String drop, int clearLines, int threads) {
             this.outputDir = outputDir; this.unique = unique; this.minimal = minimal; this.console = console; this.mode = mode;
+            this.patternRel = patternRel; this.fieldRel = fieldRel; this.page = page; this.hold = hold; this.drop = drop; this.clearLines = clearLines; this.threads = threads;
+        }
+    }
+
+    private static class CommandResult {
+        final int exitCode; final String output;
+        CommandResult(int exitCode, String output) { this.exitCode = exitCode; this.output = output; }
+    }
+
+    private static class EvaluationJob {
+        final String id, runId;
+        final List<String> kinds;
+        final Map<String, List<Map<String, Object>>> results = new LinkedHashMap<String, List<Map<String, Object>>>();
+        final Map<String, Integer> processedByKind = new LinkedHashMap<String, Integer>();
+        final Map<String, Integer> checkedOrdersByKind = new LinkedHashMap<String, Integer>();
+        final Map<String, String> kindStatus = new LinkedHashMap<String, String>();
+        final Map<String, String> kindErrors = new LinkedHashMap<String, String>();
+        volatile int totalCandidates;
+        volatile String currentKind = "";
+        volatile String status = "running";
+        volatile String error = "";
+        volatile boolean done = false;
+        volatile boolean cancelled = false;
+        volatile ActiveRun activeRun;
+        final List<String> logs = new ArrayList<String>();
+        void addLog(String line) { logs.add(new SimpleDateFormat("HH:mm:ss").format(new Date()) + " " + line); if (logs.size() > 200) logs.remove(0); }
+        EvaluationJob(String id, String runId, int totalCandidates, Set<String> kinds) {
+            this.id = id; this.runId = runId; this.totalCandidates = totalCandidates; this.kinds = new ArrayList<String>(kinds);
+            for (String kind : this.kinds) {
+                results.put(kind, new ArrayList<Map<String, Object>>());
+                processedByKind.put(kind, 0); checkedOrdersByKind.put(kind, 0);
+                kindStatus.put(kind, "queued"); kindErrors.put(kind, "");
+            }
+        }
+        synchronized Map<String, Object> snapshot() {
+            Map<String, Object> result = new LinkedHashMap<String, Object>();
+            result.put("jobId", id); result.put("runId", runId); result.put("status", status);
+            result.put("done", done); result.put("currentKind", currentKind); result.put("totalCandidates", totalCandidates);
+            result.put("processedByKind", new LinkedHashMap<String, Integer>(processedByKind));
+            result.put("checkedOrdersByKind", new LinkedHashMap<String, Integer>(checkedOrdersByKind));
+            result.put("kindStatus", new LinkedHashMap<String, String>(kindStatus));
+            result.put("kindErrors", new LinkedHashMap<String, String>(kindErrors));
+            result.put("logs", new ArrayList<String>(logs));
+            result.put("cancelled", cancelled);
+            Map<String, List<Map<String, Object>>> copy = new LinkedHashMap<String, List<Map<String, Object>>>();
+            for (String kind : kinds) copy.put(kind, new ArrayList<Map<String, Object>>(results.get(kind)));
+            result.put("results", copy); result.put("error", error);
+            return result;
         }
     }
 

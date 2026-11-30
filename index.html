@@ -124,6 +124,8 @@
     .editor-color[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .editor-color[data-piece="I"] { color:#65d9e9; } .editor-color[data-piece="O"] { color:#f3d56e; } .editor-color[data-piece="T"] { color:#d38bf1; } .editor-color[data-piece="S"] { color:#77d59a; } .editor-color[data-piece="Z"] { color:#ed8383; } .editor-color[data-piece="L"] { color:#f2a66e; } .editor-color[data-piece="J"] { color:#83a9f0; } .editor-color[data-piece="X"] { color:#aab5c2; }
     .editor-tools { display:flex; align-items:center; gap:6px; margin-top:10px; flex-wrap:wrap; }
+    .probability-inline { margin-top:10px; min-height:22px; color:var(--muted); font-size:12px; }
+    .probability-inline strong { color:var(--accent); font-size:14px; }
     .editor-status { margin-top:8px; min-height:16px; color:var(--muted); font-size:10px; line-height:1.4; }
     .editor-status.error { color:var(--danger); }
     .fumen-input-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -140,12 +142,21 @@
     .height-marker-handle::after { content:"↕"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ffe0a6; line-height:18px; font-family:Arial,sans-serif; font-size:13px; font-weight:700; transform:translateY(-1px); }
     .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .run-actions .btn { min-height: 43px; }
-    .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    .result-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
     .result-title { font-size: 17px; margin: 0; font-weight: 750; letter-spacing: -.02em; }
     .status-line { color: var(--muted); font-size: 11px; margin-top: 5px; }
-    .tab-row { display: flex; gap: 5px; background: #0b131d; border: 1px solid #27374a; padding: 4px; border-radius: 10px; }
+    .tab-row { display: flex; flex-wrap:wrap; gap: 5px; background: #0b131d; border: 1px solid #27374a; padding: 4px; border-radius: 10px; }
+    .tab .tab-spinner { display:inline-block; width:10px; height:10px; margin-left:5px; vertical-align:-1px; border:2px solid rgba(190,215,236,.25); border-top-color:#8edfd3; border-radius:50%; animation:spin .75s linear infinite; }
+    .tab .tab-progress { margin-left:4px; color:var(--muted); font-size:9px; font-variant-numeric:tabular-nums; }
+    .tab.searching { border-color:#3d7775; }
+    .search-constraints { display:grid; gap:8px; margin-bottom:12px; padding:10px 11px; border:1px solid #2c4053; border-radius:9px; background:#0e1823; }
+    .search-constraints-title { color:#d6e4ef; font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+    .search-constraints-options { display:flex; flex-wrap:wrap; gap:8px 14px; }
+    .search-constraints .checkline { align-items:center; color:#c5d3e1; }
+    .search-constraints-help { color:var(--muted); font-size:9px; line-height:1.45; }
     .tab { border: 0; background: transparent; color: var(--muted); padding: 7px 11px; border-radius: 7px; font-size: 11px; font-weight: 750; }
     .tab.active { background: #203747; color: #a4eddf; }
+    .tab:disabled { opacity:.45; cursor:not-allowed; }
     .result-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .metric { border: 1px solid #293d51; background: #101a26; border-radius: 9px; padding: 8px 10px; min-width: 100px; }
     .metric-value { font-size: 17px; font-weight: 800; color: #e3edf6; }
@@ -158,7 +169,6 @@
     .solution-card.perfect-coverage .solution-top { background: linear-gradient(90deg,rgba(128,91,35,.16),transparent); }
     .solution-card.perfect-coverage .solution-probability { color: #ffdf9c; text-shadow: 0 0 16px rgba(242,196,119,.2); }
     .solution-card.perfect-coverage .coverage-fill { background: linear-gradient(90deg,#c28c43,#f3d18b); }
-    .solution-perfect-flag { display: inline-flex; align-items: center; margin-top: 5px; padding: 3px 6px; border: 1px solid rgba(220,177,103,.42); border-radius: 5px; background: rgba(143,100,39,.2); color: #f2d59e; font-size: 8px; font-weight: 850; letter-spacing: .08em; white-space: nowrap; }
     .result-category { margin-top:16px; }
     .result-category:first-child { margin-top:0; }
     .result-category-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 10px; padding:8px 10px; border:1px solid #3b5269; border-left:3px solid var(--accent); border-radius:8px; background:linear-gradient(90deg,rgba(48,104,113,.2),rgba(17,28,40,.55)); }
@@ -171,15 +181,15 @@
     .coverage-track { width:100%; height:4px; margin-top:5px; overflow:hidden; border-radius:99px; background:#263747; }
     .coverage-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,#278f89,#65d6c4); }
     .solution-count { margin-top:4px; color:var(--muted); font-size:9px; white-space:nowrap; }
-    .solution-preview-wrap { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; min-height:170px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
+    .solution-preview-wrap { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:14px; min-height:170px; padding:12px; border-top:1px solid #253647; background:#0d151f; }
+    .solution-preview-wrap.solution-preview-static { display:flex; justify-content:center; align-items:start; }
+    .solution-preview-static .solution-overview-pane { max-width:100%; }
     .solution-animation-pane,.solution-overview-pane { display:flex; flex-direction:column; align-items:center; min-width:0; }
     .solution-animation-pane { width:100%; }
-    .solution-overview-pane { max-width:108px; }
+    .solution-overview-pane { width:100%; }
     .solution-board { display:grid; grid-template-columns:repeat(10,11px); gap:1px; padding:5px; border:1px solid #2b3c50; border-radius:5px; background:#09121b; }
-    .solution-board.overview { grid-template-columns:repeat(10,8px); padding:4px; }
-    .solution-cell { width:11px; height:11px; border:1px solid #263747; background:#111b26; }
-    .solution-board.overview .solution-cell { width:8px; height:8px; border-width:1px; }
-    .solution-preview-caption { margin-bottom:6px; color:#b7c7d8; font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+        .solution-cell { width:11px; height:11px; border:1px solid #263747; background:#111b26; }
+        .solution-preview-caption { margin-bottom:6px; color:#b7c7d8; font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
     .solution-preview-controls { display:flex; align-items:center; justify-content:center; gap:5px; width:100%; margin-top:8px; }
     .solution-preview-controls .btn { min-width:34px; min-height:27px; padding:4px 7px; font-size:10px; }
     .solution-preview-controls .preview-play { min-width:58px; }
@@ -204,10 +214,10 @@
     .abort-button { color:#ffc5c5; border-color:#78434b; background:#321f29; }
     .abort-button:hover { background:#492530; }
     .results-toggle { min-width:128px; min-height:42px; padding:8px 13px; border:1px solid #3d6370; background:linear-gradient(180deg,#1a3441,#122632); color:#b9f4e9; font-size:13px; letter-spacing:.02em; }
-    .results-toggle .toggle-arrow { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:6px; background:rgba(101,214,196,.14); font-size:19px; line-height:1; transition:transform .16s; }
-    .results-toggle[aria-expanded="true"] .toggle-arrow { transform:rotate(180deg); }
+    .results-button-indicator { display:none; width:15px; height:15px; border:2px solid rgba(145,190,210,.25); border-top-color:#8edfd3; border-radius:50%; }
+    .results-toggle.searching .results-button-indicator { display:inline-block; animation:spin .8s linear infinite; }
     .results-toggle.searching { border-color:#c99a4a; background:linear-gradient(180deg,#49351f,#2c241b); color:#ffe0a2; box-shadow:0 0 0 3px rgba(242,196,119,.12); }
-    .results-toggle.searching .toggle-arrow { background:rgba(242,196,119,.16); }
+    
     .profile-tools { display:flex; align-items:center; justify-content:flex-end; gap:7px; min-width:0; }
     .profile-select { width:150px; max-width:42vw; padding:7px 8px; font-size:11px; }
     .profile-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
@@ -215,19 +225,20 @@
     .queue-quick { margin-bottom:13px; }
     .queue-quick .field { padding:8px 10px; font:12px ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.06em; }
     .queue-quick .help { margin-top:5px; }
-    .result-filterbar { display:flex; align-items:center; gap:10px; margin-top:12px; padding:8px 10px; border:1px solid #2b4055; border-radius:10px; background:#0d1722; }
-    .filter-menu { position:relative; flex:0 0 auto; }
-    .filter-menu > summary { display:flex; align-items:center; gap:9px; min-height:31px; padding:5px 9px; border:1px solid #344b61; border-radius:8px; background:#152333; color:#dce8f4; font-size:11px; font-weight:750; cursor:pointer; list-style:none; user-select:none; }
+    .result-filterbar { display:flex; align-items:center; gap:8px; min-width:0; margin:0; padding:0; border:0; background:transparent; }
+    .filter-menu { position:relative; flex:0 0 auto; margin:0; padding:0; border-top:0; }
+    .filter-menu > summary { display:flex; align-items:center; gap:7px; min-height:29px; padding:4px 8px; border:1px solid #344b61; border-radius:8px; background:#152333; color:#dce8f4; font-size:10px; font-weight:750; cursor:pointer; list-style:none; user-select:none; white-space:nowrap; }
     .filter-menu > summary::-webkit-details-marker { display:none; }
     .filter-menu > summary::after { content:'▾'; color:var(--muted); font-size:10px; transition:transform .15s; }
     .filter-menu[open] > summary { border-color:#4a8c89; color:#aeece1; }
     .filter-menu[open] > summary::after { transform:rotate(180deg); }
     .filter-count { min-width:15px; padding:2px 5px; border-radius:5px; background:#263b4e; color:#b8c8d9; font-size:9px; text-align:center; }
     .filter-menu-panel { position:absolute; top:calc(100% + 8px); left:0; z-index:15; display:grid; gap:10px; width:min(340px,calc(100vw - 46px)); padding:13px; border:1px solid #3a5269; border-radius:10px; background:#111d2a; box-shadow:0 14px 34px rgba(0,0,0,.48); }
+    .filter-menu-panel.filter-menu-panel-floating { position:fixed; z-index:300; max-height:min(70vh,560px); overflow-y:auto; overscroll-behavior:contain; }
     .filter-menu-panel .checkline { align-items:center; color:#d1deea; }
     .filter-menu-panel .checkline input { margin:0; }
     .filter-note { padding-top:9px; border-top:1px solid rgba(57,77,99,.5); color:#b6c1cd; font-size:10px; line-height:1.5; }
-    .filter-summary { margin-left:auto; color:var(--muted); font-size:10px; text-align:right; }
+    .filter-summary { color:var(--muted); font-size:10px; text-align:right; white-space:nowrap; }
     .filter-empty { padding:15px; border:1px dashed #3b4d61; border-radius:9px; color:var(--muted); text-align:center; font-size:11px; }
     .modal h2 { font-size: 18px; margin: 0 0 8px; }
     .modal p { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 16px; }
@@ -235,7 +246,7 @@
     .footer { color: #70849a; font-size: 10px; padding: 14px 3px 3px; text-align: center; }
     @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
     @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(23, 15px); } .editor-cell { width:15px;height:15px;min-width:15px;min-height:15px; } .solution-preview-wrap { gap:8px; padding:9px; } .solution-board { grid-template-columns:repeat(10,9px); } .solution-board .solution-cell { width:9px;height:9px; } .solution-preview-wrap .solution-board.overview { grid-template-columns:repeat(10,7px); } .solution-preview-wrap .solution-board.overview .solution-cell { width:7px;height:7px; } }
+    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(23, 15px); } .editor-cell { width:15px;height:15px;min-width:15px;min-height:15px; } .solution-preview-wrap { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; } .solution-board { grid-template-columns:repeat(10,9px); } .solution-board .solution-cell { width:9px;height:9px; } }
   </style>
 </head>
 <body>
@@ -246,7 +257,7 @@
     </div>
     <div class="top-actions">
       <div class="connection"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></div>
-      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">Results</span><span class="toggle-arrow" aria-hidden="true">↓</span></button>
+      <button class="btn results-toggle" id="viewResultsButton" aria-expanded="false"><span class="toggle-label">Results</span><span class="results-button-indicator" aria-hidden="true"></span></button>
       <button class="btn subtle" id="setupButton">Choose folder</button>
     </div>
   </header>
@@ -287,6 +298,7 @@
                 <div class="editor-status" id="editorStatus">Loading Fumen codec…</div>
               </div>
             </div>
+            <div class="probability-inline" id="probabilityInline" aria-live="polite"><span class="muted">PC probability will be calculated automatically.</span></div>
           </div>
         </div>
 
@@ -298,8 +310,7 @@
           <div class="card-body">
             <div class="queue-quick">
               <div class="section-label"><label for="queueQuickInput">Quick piece input</label><span class="muted small">up to 14 characters</span></div>
-              <input class="field" id="queueQuickInput" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. iolts--j" maxlength="14" aria-describedby="queueQuickHelp">
-              <div class="help" id="queueQuickHelp">Slots: 5 visible pieces → current piece → hold; then list already-used bag pieces (e.g. iolts--szj). When bag history is present, all 7 slots are kept so a history piece cannot be confused with a queue piece.</div>
+              <input class="field" id="queueQuickInput" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. iolts--j" maxlength="14">
               <div class="notice error hidden" id="queueQuickError" style="margin-top:7px"></div>
             </div>
             <div class="section-label"><span title="Enter up to five visible queue pieces in draw order. Leave all blank to search unknown 7-bag sequences.">Visible Piece Queue</span><span class="muted small">1–5</span></div>
@@ -347,20 +358,28 @@
         <div class="card">
           <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
           <div class="card-body">
+            <div class="search-constraints">
+              <div class="search-constraints-title">Extended path checks</div>
+              <div class="search-constraints-options">
+                <label class="checkline"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
+                <label class="checkline"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
+                <label class="checkline"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
+              </div>
+              <div class="search-constraints-help">After the initial search, PC Finder reruns Solution Finder Path in CSV-by-queue mode to retrieve chronological Fumen paths beyond the reduced HTML result set. Each path is replayed in placement order; queue order is kept separately. B2B uses PC Finder’s All-Spin+ approximation because Solution Finder’s native B2B mode uses its own Tetris/T-Spin rules.</div>
+            </div>
             <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
               <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
               <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
             </div>
             <details>
-              <summary>Probability settings</summary>
+              <summary>Automatic probability settings</summary>
               <div class="row" style="margin-top:11px;gap:12px">
                 <div class="inline-control"><label for="treeDepth" title="Search depth used by the probability command.">Tree depth</label><input class="field" id="treeDepth" type="number" min="1" max="20" value="5"></div>
               </div>
             </details>
             <div class="run-actions" style="margin-top:15px">
               <button class="btn primary" id="pathButton"><span>Find solutions</span></button>
-              <button class="btn" id="percentButton">Calculate probability</button>
             </div>
           </div>
         </div>
@@ -375,20 +394,23 @@
           <div class="card-body" id="resultsBody">
             <div id="resultsContent">
               <div class="result-head">
-                <div class="tab-row" id="resultTabs"><button class="tab active" data-kind="minimal">Minimal</button><button class="tab" data-kind="unique">Unique</button></div>
-              </div>
-              <div class="result-filterbar" id="solutionFilters">
+                <div class="tab-row" id="resultTabs">
+                  <button class="tab active" data-kind="minimal">Minimal</button>
+                  <button class="tab" data-kind="unique">Unique</button>
+                  <button class="tab hidden" data-kind="b2b">B2B</button>
+                  <button class="tab hidden" data-kind="combo">Combo</button>
+                  <button class="tab hidden" data-kind="iQuad">Quad End</button>
+                </div>
+                <div class="result-filterbar" id="solutionFilters">
                 <details class="filter-menu" id="filterMenu">
-                  <summary><span>Filters</span><span class="filter-count" id="filterCount">0</span></summary>
-                  <div class="filter-menu-panel">
-                    <label class="checkline"><input type="checkbox" id="filterB2B"><span>B2B-preserving (All-Mini+ / All-Spin)</span></label>
-                    <label class="checkline"><input type="checkbox" id="filterCombo"><span>Combo-preserving</span></label>
-                    <label class="checkline"><input type="checkbox" id="filterIQuad"><span>Ends with I-piece quad</span></label>
+                  <summary><span>Filter</span><span class="filter-count" id="filterCount">0</span></summary>
+                  <div class="filter-menu-panel" id="filterMenuPanel">
                     <label class="checkline"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
-                    <div class="filter-note">Filters replay the split Fumen placements; Solution Finder’s own queue/hold-aware search is authoritative, and this wrapper does not add a separate first-piece heuristic. Duplicate-piece exclusion rejects a sequence if any piece type appears more than once across its placements. B2B assumes an active chain and TETR.IO All-Mini+/All-Spin rules; spin evidence is inferred conservatively from immobility and T-spin corners because Fumen does not preserve the complete input history. If B2B is the only active filter, unanalysable Fumens are retained and counted as not analyzable instead of being discarded; when combined with another filter, an unanalysable result is excluded. Combo requires every placement after its first line clear to clear another line.</div>
+                    <div class="filter-note">This filter checks the piece set after search. B2B, combo, and final I-piece quad are evaluated as separate searches because their validity depends on placement order.</div>
                   </div>
                 </details>
                 <span class="filter-summary" id="filterSummary">All solutions</span>
+                </div>
               </div>
               <div class="result-summary" id="resultMetrics"></div>
               <div class="result-tools"><span class="help" id="resultSubheading">No search has been run yet. This window can be opened at any time.</span><a class="all-link hidden" id="allSolutionsLink" href="#" target="_blank" rel="noopener">Open all solutions</a></div>
@@ -445,6 +467,12 @@
       latestOutputFolder: null,
       kind: 'minimal',
       parsed: { minimal: null, unique: null },
+      specialParsed: { b2b: null, combo: null, iQuad: null },
+      evaluationKinds: [],
+      evaluationJobId: null,
+      evaluationStatus: null,
+      evaluationSeen: new Set(),
+      evaluationAttempted: new Set(),
       visibleLimit: 12,
       busy: false,
       hasResults: false,
@@ -454,7 +482,7 @@
       abortRequested: false,
       profiles: [],
       activeProfileName: '',
-      filters: { b2b:false, combo:false, iQuad:false, noDuplicates:false },
+      filters: { noDuplicates:false },
       filterAnalysisCache: new Map(),
       solutionPreviews: [],
       previewAnimationTimer: null
@@ -878,6 +906,8 @@
     }
     let editorBaseEncoded = '';
     let fumenInputTimer = null;
+    let probabilityTimer = null;
+    let probabilityRequestToken = 0;
 
     function setNewFumenCode(code) {
       $('fumenCodeInput').value = code || '';
@@ -885,6 +915,7 @@
       setRunButtons();
       updateClearLineInfo();
       updateProfileSaveButton();
+      scheduleProbabilityUpdate();
     }
 
     function updateProfileSaveButton() {
@@ -954,6 +985,49 @@
         renderProfileOptions();
         alert(`Could not save board profiles: ${error.message}`);
       }
+    }
+
+    function scheduleProbabilityUpdate() {
+      if (probabilityTimer) clearTimeout(probabilityTimer);
+      const token = ++probabilityRequestToken;
+      const output = $('probabilityInline');
+      if (!output) return;
+      if (!state.configured) {
+        output.textContent = 'Configure Solution Finder to calculate PC probability.';
+        return;
+      }
+      output.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-3px;margin-right:7px"></span>Updating PC probability…';
+      probabilityTimer = window.setTimeout(async () => {
+        try {
+          updatePattern();
+          const pattern = state.lastPattern;
+          const tetfu = normalizeFumen($('fumenCodeInput').value);
+          if (!pattern || !tetfu) { output.textContent = 'Probability unavailable for the current input.'; return; }
+          const page = editorPages && editorPages.length ? Math.max(1, Math.min(editorPages.length, editorPageIndex + 1)) : 1;
+          const payload = {
+            mode:'percent', tetfu, page, pattern,
+            requestId:`prob-${Date.now()}-${token}`,
+            clearLines:Number($('clearLines').value),
+            threads:Number($('threads').value),
+            treeDepth:Number($('treeDepth').value),
+            hold:$('allowHold').checked ? 'use' : 'avoid',
+            drop:$('dropMode').value
+          };
+          const result = await api('/api/run', {
+            method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+            body:new URLSearchParams(payload).toString()
+          });
+          if (token !== probabilityRequestToken) return;
+          const match = String(result.console || '').match(/([0-9]+(?:\.[0-9]+)?)\s*%/);
+          if (result.exitCode === 0 && match) {
+            output.innerHTML = `<strong>${match[1]}%</strong> PC probability <span class="muted">· updated automatically</span>`;
+          } else {
+            output.textContent = result.console ? 'Probability calculation completed; see solver output for details.' : 'No probability result returned.';
+          }
+        } catch (error) {
+          if (token === probabilityRequestToken) output.textContent = `Probability unavailable: ${error.message || error}`;
+        }
+      }, 650);
     }
 
     function loadEditorFromCode(sourceCode = $('fumenCodeInput').value, preserveBase = false) {
@@ -1154,8 +1228,8 @@
       if (event.key === 'ArrowUp' || event.key === 'ArrowRight') { event.preventDefault(); setClearLineCount(getClearLineCount()+1); }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') { event.preventDefault(); setClearLineCount(getClearLineCount()-1); }
     });
-    $('clearLines').addEventListener('input', updateClearLineInfo);
-    $('clearLines').addEventListener('change', updateClearLineInfo);
+    $('clearLines').addEventListener('input', () => { updateClearLineInfo(); scheduleProbabilityUpdate(); });
+    $('clearLines').addEventListener('change', () => { updateClearLineInfo(); scheduleProbabilityUpdate(); });
 
     function revertEditorToInitial() {
       if (!editorBaseEncoded) return;
@@ -1174,6 +1248,7 @@
       if (!editorPages) return;
       editorPageIndex=Math.max(0,Math.min(editorPages.length-1,Number($('editorPage').value)||0));
       renderEditorBoard();
+      scheduleProbabilityUpdate();
     });
     window.addEventListener('pcfinder-fumen-codec-ready', () => {
       editorCodecReady=true;
@@ -1237,6 +1312,7 @@
         // Re-evaluate the search buttons after the asynchronous config lookup.
         // An empty visible queue is valid: the solver can search unknown 7-bags.
         setRunButtons();
+        if (state.configured) scheduleProbabilityUpdate();
       }
     }
 
@@ -1260,16 +1336,14 @@
     function setBusy(busy, mode='') {
       state.busy = busy;
       $('pathButton').disabled = busy;
-      $('percentButton').disabled = busy;
-      $('abortSearchButton').classList.toggle('hidden', !busy);
+      const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
+      $('abortSearchButton').classList.toggle('hidden', !(busy || extendedRunning));
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
       if (busy) {
         $('pathButton').innerHTML = mode === 'path' ? '<span class="spinner"></span><span>Searching…</span>' : '<span>Find solutions</span>';
-        $('percentButton').innerHTML = mode === 'percent' ? '<span class="spinner"></span><span>Calculating…</span>' : 'Calculate probability';
       } else {
         $('pathButton').textContent = 'Find solutions';
-        $('percentButton').textContent = 'Calculate probability';
       }
       setRunButtons();
     }
@@ -1278,7 +1352,6 @@
       const patternOk = !!state.lastPattern;
       const fumenOk = !!$('fumenCodeInput').value.trim();
       $('pathButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
-      $('percentButton').disabled = state.busy || !patternOk || !fumenOk || !state.configured;
     }
 
     function showResultArea() {
@@ -1290,6 +1363,8 @@
 
     function hideResultArea() {
       $('resultsModal').classList.add('hidden');
+      // Return the Filter panel to its <details> before hiding the modal.
+      if (filterMenu && filterMenu.open) filterMenu.open = false;
       stopSolutionPreviewAnimation();
       updateViewResultsButton();
     }
@@ -1297,12 +1372,13 @@
     function updateViewResultsButton() {
       const button = $('viewResultsButton');
       const open = !$('resultsModal').classList.contains('hidden');
+      const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
+      const calculating = state.busy || extendedRunning;
       button.disabled = false;
-      button.classList.toggle('searching', state.busy);
+      button.classList.toggle('searching', calculating);
       button.setAttribute('aria-expanded', String(open));
-      button.querySelector('.toggle-label').textContent = state.busy ? (open ? 'Searching' : 'Search running') : (open ? 'Hide results' : 'View results');
-      button.querySelector('.toggle-arrow').textContent = open ? '↑' : '↓';
-      button.title = state.busy ? 'Search is running. Click to show or hide progress and abort controls.' : 'Show or hide the latest results';
+      button.querySelector('.toggle-label').textContent = calculating ? (open ? 'Searching' : 'Search running') : (open ? 'Hide results' : 'View results');
+      button.title = calculating ? 'A search is running. Click to show or hide its progress.' : 'Show or hide the latest results';
     }
 
     async function runSolver(mode) {
@@ -1335,6 +1411,16 @@
           return;
         }
       }
+      // A new search replaces the previous result set and any outstanding extended tabs.
+      state.kind = 'minimal';
+      state.parsed = { minimal:null, unique:null };
+      state.specialParsed = { b2b:null, combo:null, iQuad:null };
+      state.evaluationKinds = [];
+      state.evaluationJobId = null;
+      state.evaluationStatus = null;
+      state.evaluationSeen = new Set();
+      state.evaluationAttempted = new Set();
+      updateTabs();
       setBusy(true, mode);
       state.activeRequestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
       state.abortRequested = false;
@@ -1346,6 +1432,7 @@
       $('solutionGrid').innerHTML = '';
       hideResultArea();
       $('consoleOutput').textContent = 'Starting Solution Finder…';
+      $('consoleOutput').dataset.evaluationLogCount = '0';
       $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nFumen page: ${pageNumber}\nClear lines: ${clearLines}\nPatterns: ${pattern}`;
       try {
         const payload = {
@@ -1397,6 +1484,32 @@
         }
         state.hasResults = true;
         showResultArea();
+        if (mode === 'path' && result.exitCode === 0) {
+          const kinds = [];
+          if ($('searchB2B').checked) kinds.push('b2b');
+          if ($('searchCombo').checked) kinds.push('combo');
+          if ($('searchIQuad').checked) kinds.push('iQuad');
+          if (kinds.length) {
+            startExtendedSearch(result.runId, kinds).catch(error => {
+              const message = error.message || String(error);
+              state.evaluationStatus = {
+                status:'error', done:true, totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{},
+                kindStatus:Object.fromEntries(kinds.map(kind => [kind, 'error'])),
+                kindErrors:Object.fromEntries(kinds.map(kind => [kind, message])), results:{}, error:message
+              };
+              $('resultStatus').textContent = `Extended search failed: ${message}`;
+              updateTabs();
+              updateViewResultsButton();
+              if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+            });
+          } else {
+            state.evaluationKinds = [];
+            state.evaluationJobId = null;
+            state.evaluationStatus = null;
+            state.specialParsed = { b2b:null, combo:null, iQuad:null };
+            updateTabs();
+          }
+        }
       } catch (err) {
         $('resultHeading').textContent = 'Search failed';
         $('resultStatus').textContent = err.message;
@@ -1412,19 +1525,155 @@
       }
     }
 
+    function kindLabel(kind) { return ({ b2b:'B2B', combo:'Combo', iQuad:'Quad End' })[kind] || kind; }
+
+    function makeSpecialParsed(kind, results) {
+      const title = kind === 'b2b' ? 'B2B-preserving placement paths' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Quad End placement paths');
+      return {
+        kind, total:results.length, results, inputSequences:null, allHref:'', headerText:`${results.length} verified path / queue combinations`,
+        sections:results.length ? [{ key:'verified', title, results }] : []
+      };
+    }
+
+    function findOriginalUniqueResult(code) {
+      const data = state.parsed.unique;
+      return data?.results?.find(item => extractFumenCode(item.href) === code) || null;
+    }
+
+    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue') {
+      const key = `${kind}|${sourceCode}|${sequence}`;
+      if (state.evaluationSeen.has(key)) return false;
+      state.evaluationSeen.add(key);
+      const original = findOriginalUniqueResult(sourceCode) || {};
+      const code = reorderedCode || sourceCode;
+      const row = {
+        href:code,
+        sourceCode,
+        sequence,
+        description:sequence ? `${sequenceLabel}: ${sequence}` : verification,
+        percent:original.percent || '',
+        probability:Number.isFinite(original.probability) ? original.probability : -1,
+        count:original.count || '',
+        verification:verification || '',
+        overviewOnly:!!overviewOnly
+      };
+      const current = state.specialParsed[kind]?.sections?.[0]?.results || [];
+      current.push(row);
+      state.specialParsed[kind] = makeSpecialParsed(kind, current);
+      return true;
+    }
+
+    async function processEvaluationSnapshot(snapshot) {
+      state.evaluationStatus = snapshot;
+      if (Array.isArray(snapshot.logs)) {
+        const previous = $('consoleOutput').dataset.evaluationLogCount || '0';
+        const count = Number(previous);
+        if (snapshot.logs.length > count) {
+          const appended = snapshot.logs.slice(count);
+          $('consoleOutput').textContent += ( $('consoleOutput').textContent ? '\n' : '' ) + appended.join('\n');
+          $('consoleOutput').dataset.evaluationLogCount = String(snapshot.logs.length);
+        }
+      }
+      const results = snapshot.results || {};
+      for (const kind of state.evaluationKinds) {
+        for (const candidate of (results[kind] || [])) {
+          const sourceCode = candidate.sourceCode;
+          const sequences = candidate.sequences || [];
+          // Path CSV key=pattern associates each queue with Fumen layouts. The Fumen
+          // operation pages encode the chronological placement path; keep the
+          // incoming queue string separate and never reorder pages by queue.
+          const analysis = analyzeSolutionFumen(sourceCode);
+          for (let orderIndex=0; orderIndex<sequences.length; orderIndex++) {
+            if (orderIndex > 0 && orderIndex % 48 === 0) await new Promise(resolve => window.setTimeout(resolve, 0));
+            const sequence = sequences[orderIndex];
+            const key = `${kind}|${sourceCode}|${sequence}`;
+            if (state.evaluationAttempted.has(key)) continue;
+            state.evaluationAttempted.add(key);
+
+            if (!analysis.ok || !analysis.perfectClear) continue;
+            if (kind === 'b2b' && !analysis.b2bPreserving) continue;
+            if (kind === 'combo' && !analysis.comboPreserving) continue;
+            if (kind === 'iQuad' && !analysis.endsIQuad) continue;
+
+            const verification = kind === 'b2b'
+              ? 'Chronological Path CSV result · B2B replay checked by PC Finder'
+              : kind === 'combo'
+                ? 'Chronological Path CSV result · combo replay verified'
+                : 'Chronological Path CSV result · final I-piece quad replay checked';
+            appendSpecialResult(kind, sourceCode, sequence, sourceCode, verification, false);
+          }
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+      }
+      updateTabs();
+      updateViewResultsButton();
+      if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+    }
+
+    async function startExtendedSearch(runId, kinds) {
+      state.evaluationKinds = kinds;
+      state.evaluationJobId = null;
+      state.evaluationStatus = { status:'running', totalCandidates:0, processedByKind:{}, kindStatus:{}, results:{} };
+      state.evaluationSeen = new Set();
+      state.evaluationAttempted = new Set();
+      state.specialParsed = { b2b:null, combo:null, iQuad:null };
+      // Seed each extended tab immediately with the already-known, locally
+      // replay-verified paths. The asynchronous Cover pass then adds queue
+      // reachability/constraint diagnostics without leaving the tab blank.
+      const baseline = state.parsed.unique?.results || [];
+      for (const kind of kinds) {
+        for (const item of baseline) {
+          const code = extractFumenCode(item.href);
+          const analysis = analyzeSolutionFumen(code);
+          if (!analysis.ok || !analysis.perfectClear) continue;
+          if (kind === 'b2b' && !analysis.b2bPreserving) continue;
+          if (kind === 'combo' && !analysis.comboPreserving) continue;
+          if (kind === 'iQuad' && !analysis.endsIQuad) continue;
+          const sequence = analysis.steps.map(step => step.type).join('');
+          appendSpecialResult(kind, code, sequence, code, 'Existing Unique result · local Fumen replay passed', false, 'Placement');
+        }
+      }
+      updateTabs();
+      updateViewResultsButton();
+      const started = await api('/api/evaluate', {
+        method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+        body:new URLSearchParams({runId, kinds:kinds.join(',')}).toString()
+      });
+      state.evaluationJobId = started.jobId;
+      $('abortSearchButton').classList.remove('hidden');
+      $('abortSearchButton').disabled = false;
+      $('abortSearchButton').textContent = 'Abort search';
+      updateViewResultsButton();
+      let done = false;
+      while (!done && state.evaluationJobId === started.jobId) {
+        const snapshot = await api(`/api/evaluate-status?jobId=${encodeURIComponent(started.jobId)}`);
+        await processEvaluationSnapshot(snapshot);
+        done = !!snapshot.done;
+        if (!done) await new Promise(resolve => window.setTimeout(resolve, 700));
+      }
+      if (state.evaluationJobId === started.jobId) {
+        $('abortSearchButton').classList.add('hidden');
+        $('abortSearchButton').disabled = false;
+        $('abortSearchButton').textContent = 'Abort search';
+        $('resultStatus').textContent += state.evaluationStatus?.cancelled ? ' · Extended checks cancelled' : ' · Extended path checks complete';
+        if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+      }
+    }
+
     async function abortCurrentSearch() {
-      if (!state.busy || !state.activeRequestId || state.abortRequested) return;
-      state.abortRequested = true;
+      const extendedRunning = state.evaluationJobId && state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
+      if (!state.busy && !extendedRunning) return;
       $('abortSearchButton').disabled = true;
       $('abortSearchButton').textContent = 'Aborting…';
       try {
-        await api('/api/cancel', {
-          method:'POST',
-          headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
-          body:new URLSearchParams({requestId:state.activeRequestId}).toString()
-        });
+        if (extendedRunning) {
+          await api('/api/evaluate-cancel', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({jobId:state.evaluationJobId}).toString() });
+          $('resultStatus').textContent = 'Extended path checks abort requested…';
+        } else if (state.activeRequestId) {
+          state.abortRequested = true;
+          await api('/api/cancel', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({requestId:state.activeRequestId}).toString() });
+        }
       } catch (error) {
-        state.abortRequested = false;
         $('abortSearchButton').disabled = false;
         $('abortSearchButton').textContent = 'Abort search';
         $('resultStatus').textContent = `Could not abort the search: ${error.message}`;
@@ -1531,7 +1780,36 @@
     }
 
     function updateTabs() {
-      for (const button of $('resultTabs').querySelectorAll('.tab')) button.classList.toggle('active', button.dataset.kind === state.kind);
+      const filtered = getActiveSolutionFilters().length > 0;
+      const buttons = [...$('resultTabs').querySelectorAll('.tab')];
+      const minimalButton = buttons.find(button => button.dataset.kind === 'minimal');
+      const uniqueButton = buttons.find(button => button.dataset.kind === 'unique');
+      if (filtered && state.kind === 'minimal') state.kind = 'unique';
+      if (minimalButton) {
+        minimalButton.disabled = filtered;
+        minimalButton.title = filtered
+          ? 'Minimal is not exhaustive. Duplicate-piece filtering switches to Unique.'
+          : 'Reduced set of solutions; not guaranteed to be exhaustive.';
+      }
+      if (uniqueButton) uniqueButton.title = 'Wider candidate set. The extended Path CSV pass retrieves queue-grouped placement Fumens beyond the reduced HTML result set.';
+      const labels = { b2b:'B2B', combo:'Combo', iQuad:'Quad End' };
+      for (const button of buttons) {
+        const kind = button.dataset.kind;
+        if (labels[kind]) {
+          const requested = state.evaluationKinds.includes(kind);
+          button.classList.toggle('hidden', !requested);
+          const status = state.evaluationStatus?.kindStatus?.[kind] || (state.evaluationKinds.includes(kind) ? 'queued' : 'idle');
+          const processed = state.evaluationStatus?.processedByKind?.[kind] || 0;
+          const total = state.evaluationStatus?.totalCandidates || 0;
+          const searching = requested && ['queued','running'].includes(status);
+          const enumerating = String(state.evaluationStatus?.currentKind || '').includes('Enumerating');
+          button.classList.toggle('searching', searching);
+          button.disabled = !requested;
+          button.innerHTML = `${labels[kind]}${searching ? '<span class="tab-spinner" aria-hidden="true"></span>' : ''}${requested && total && !enumerating ? `<span class="tab-progress">${processed}/${total}</span>` : ''}`;
+          button.title = searching ? (enumerating ? `${labels[kind]}: enumerating full chronological Path CSV results.` : `${labels[kind]} check is running: ${processed} of ${total} placement paths processed.`) : `${labels[kind]} verified path results.`;
+        }
+        button.classList.toggle('active', button.dataset.kind === state.kind);
+      }
     }
 
     function extractFumenCode(href) {
@@ -1655,6 +1933,42 @@
       return { field, rowCount };
     }
 
+    function renderStaticTargetBoard(code) {
+      const wrap = document.createElement('div');
+      wrap.className = 'solution-preview-wrap solution-preview-static';
+      if (!editorCodecReady || !code) {
+        const fallback = document.createElement('div');
+        fallback.className = 'solution-preview-meta';
+        fallback.textContent = code ? 'Fumen codec unavailable' : 'No Fumen code found';
+        wrap.append(fallback);
+        return wrap;
+      }
+      try {
+        const pages = window.PCFinderFumenCodec.decoder.decode(code);
+        const placements = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+        const overview = placements.length
+          ? buildStaticPlacementOverview(placements)
+          : { field:pages[pages.length - 1].field, rowCount:EDITOR_HEIGHT };
+        const pane = document.createElement('div');
+        pane.className = 'solution-overview-pane';
+        const caption = document.createElement('div');
+        caption.className = 'solution-preview-caption';
+        caption.textContent = 'Verified PC layout';
+        pane.append(caption, buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11));
+        const note = document.createElement('div');
+        note.className = 'solution-preview-meta';
+        note.textContent = 'The placement animation shows the actual lock order. The queue below shows incoming pieces; hold may defer a piece until later.';
+        pane.append(note);
+        wrap.append(pane);
+      } catch (error) {
+        const fallback = document.createElement('div');
+        fallback.className = 'solution-preview-meta';
+        fallback.textContent = `Could not decode this target layout: ${error.message || 'unknown error'}`;
+        wrap.append(fallback);
+      }
+      return wrap;
+    }
+
     function renderSolutionBoard(code) {
       const wrap = document.createElement('div');
       wrap.className = 'solution-preview-wrap';
@@ -1710,14 +2024,14 @@
         const overview = placementPages.length
           ? buildStaticPlacementOverview(placementPages)
           : { field:frames[0].field, rowCount:EDITOR_HEIGHT };
-        const overviewBoard = buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 8);
+        const overviewBoard = buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11);
         overviewPane.append(overviewBoard);
         wrap.append(animationPane, overviewPane);
 
         const preview = { pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true };
         state.solutionPreviews.push(preview);
-        previous.addEventListener('click', () => setSolutionPreviewPage(preview, preview.index - 1));
-        next.addEventListener('click', () => setSolutionPreviewPage(preview, preview.index + 1));
+        previous.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index - 1); });
+        next.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index + 1); });
         playButton.addEventListener('click', () => setSolutionPreviewPlaying(preview, !preview.playing));
         updateSolutionPreviewFrame(preview);
       } catch (error) {
@@ -1869,6 +2183,9 @@
           if (page.flags?.mirror || page.flags?.rise) throw new Error('Mirror/rise Fumen operations are not supported by the filter replay.');
           const field = page.field;
           if (!field || typeof field.at !== 'function') throw new Error('Fumen page has no readable field.');
+          if (typeof field.canLock === 'function' && !field.canLock(page.operation)) {
+            throw new Error('Reordered operation cannot legally lock on this board.');
+          }
           const applied = applyFumenOperation(field, page);
           const operation = page.operation;
           const rotationEntry = hasSrsRotationEntry(field, operation);
@@ -1878,7 +2195,7 @@
           // complete rotation input history. Treat clear placements with
           // strong immobility or T-corner evidence as possible spins rather
           // than falsely rejecting valid All-Spin+ B2B paths.
-          const spin = immobile || tSpinCorners;
+          const spin = rotationEntry && (immobile || tSpinCorners);
           const nextPage = opPages[i+1];
           if (nextPage) {
             const nextField = nextPage.field;
@@ -1912,6 +2229,7 @@
           steps,
           b2bPreserving,
           comboPreserving: comboStarted && comboPreserving,
+          perfectClear: steps[steps.length-1].perfectClear,
           endsIQuad: steps[steps.length-1].type === 'I' && steps[steps.length-1].lines === 4,
           noDuplicatePieceTypes,
           spinAssumption:'Conservative TETR.IO All-Mini+ immobility / T-spin-corner approximation'
@@ -1924,7 +2242,7 @@
     }
 
     function getActiveSolutionFilters() {
-      return Object.entries(state.filters).filter(([,enabled]) => enabled).map(([key]) => key);
+      return state.filters.noDuplicates ? ['noDuplicates'] : [];
     }
 
     function resultPassesFilters(result, filters) {
@@ -1950,17 +2268,42 @@
     function renderPathResults() {
       stopSolutionPreviewAnimation();
       state.solutionPreviews = [];
-      const data = state.parsed[state.kind];
-      showResultArea();
+      const data = state.specialParsed[state.kind] || state.parsed[state.kind];
       const grid = $('solutionGrid');
       grid.replaceChildren();
       if (!data) {
         $('resultMetrics').innerHTML = '';
         $('allSolutionsLink').classList.add('hidden');
-        $('resultSubheading').textContent = 'No HTML result file was found for this result type. Check the solver console.';
+        const kind = state.kind;
+        const status = state.evaluationStatus?.kindStatus?.[kind] || 'queued';
+        const processed = state.evaluationStatus?.processedByKind?.[kind] || 0;
+        const total = state.evaluationStatus?.totalCandidates || 0;
+        const orders = state.evaluationStatus?.checkedOrdersByKind?.[kind] || 0;
+        const searchError = state.evaluationStatus?.kindErrors?.[kind] || state.evaluationStatus?.error || '';
+        if (state.evaluationKinds.includes(kind) && ['queued','running'].includes(status)) {
+          const stage = state.evaluationStatus?.currentKind || '';
+          $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating full chronological Path results from ${total.toLocaleString()} initial Unique candidates · final path count pending.` : `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} candidate placement paths processed · ${orders.toLocaleString()} queue rows recorded.`;
+          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Checking queue orders…<div class="small muted" style="margin-top:7px">Solution Finder is checking which incoming queues can execute each chronological placement path. You can switch tabs or close this window without stopping it. Recent batch activity appears in Solver console output.</div></div>`;
+        } else if (status === 'error' || searchError) {
+          $('resultSubheading').textContent = `Search error${searchError ? `: ${searchError}` : ''}`;
+          $('solutionGrid').innerHTML = '<div class="filter-empty">Solution Finder could not complete this extended search. Check the solver console for details.</div>';
+        } else {
+          $('resultSubheading').textContent = status === 'complete' ? 'Search complete · no matching queue orders found.' : 'No results have been found for this search yet.';
+          $('solutionGrid').innerHTML = '<div class="filter-empty">No matching arrangements found.</div>';
+        }
         $('loadMoreButton').classList.add('hidden');
         $('filterSummary').textContent = 'No results to filter';
         $('filterCount').textContent = String(getActiveSolutionFilters().length);
+        return;
+      }
+      const specialRunning = !!state.specialParsed[state.kind] && ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
+      if (specialRunning && !data.results.length) {
+        const stage = state.evaluationStatus?.currentKind || '';
+        const total = state.evaluationStatus?.totalCandidates || 0;
+        $('resultMetrics').innerHTML = '';
+        $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating all chronological Path results from ${total.toLocaleString()} initial Unique candidates. The final path count will appear when Solution Finder finishes.` : 'Replaying newly enumerated placement paths…';
+        $('solutionGrid').innerHTML = '<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Extended path search is active<div class="small muted" style="margin-top:7px">Live Solution Finder output and batch diagnostics are available under Solver console output. You can abort this pass without cancelling the original search results.</div></div>';
+        $('loadMoreButton').classList.add('hidden');
         return;
       }
       const noClear = data.sections.find(group => group.key === 'no-clear');
@@ -1972,7 +2315,16 @@
         <div class="metric"><div class="metric-value">${(noClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">Without line clears</div></div>
         <div class="metric"><div class="metric-value">${(withClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">With line clears</div></div>
         <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
-      $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
+      if (state.specialParsed[state.kind]) {
+        const processed = state.evaluationStatus?.processedByKind?.[state.kind] || 0;
+        const total = state.evaluationStatus?.totalCandidates || 0;
+        const orders = state.evaluationStatus?.checkedOrdersByKind?.[state.kind] || 0;
+        const running = ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
+        const searchError = state.evaluationStatus?.kindErrors?.[state.kind] || '';
+        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified path / queue combinations${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} placement paths · ${orders.toLocaleString()} queue rows` : ` · ${orders.toLocaleString()} queue rows`}${searchError ? ` · some placement paths could not be checked: ${searchError}` : ''}`;
+      } else {
+        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
+      }
       if (data.allHref) {
         $('allSolutionsLink').href = fumenViewerUrl(data.allHref);
         $('allSolutionsLink').classList.remove('hidden');
@@ -2040,12 +2392,6 @@
           const name = document.createElement('div');
           name.className = 'solution-name';
           name.textContent = r.description || `Solution ${i+1}`;
-          if (perfectCoverage) {
-            const flag = document.createElement('span');
-            flag.className = 'solution-perfect-flag';
-            flag.textContent = '100% COVERAGE';
-            name.append(document.createElement('br'), flag);
-          }
           const stats = document.createElement('div');
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
@@ -2064,12 +2410,18 @@
           sequenceCount.title = 'Successful queues / total queues checked (cov#)';
           stats.append(probability,coverageTrack,sequenceCount);
           top.append(name,stats);
-          article.append(top,renderSolutionBoard(extractFumenCode(r.href)));
+          article.append(top, r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href)));
           const foot = document.createElement('div');
           foot.className = 'solution-foot';
           const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
-          const link = document.createElement('a'); link.href = fumenViewerUrl(r.href); link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Open Fumen';
-          foot.append(rank,link);
+          if (r.sequence) {
+            const order = document.createElement('span');
+            order.className = 'solution-count';
+            order.textContent = `Queue: ${r.sequence}${r.verification ? ` · ${r.verification}` : ''}`;
+            foot.append(rank,order);
+          } else foot.append(rank);
+          const link = document.createElement('a'); link.href = fumenViewerUrl(r.href); link.target = '_blank'; link.rel = 'noopener'; link.textContent = r.overviewOnly ? 'Open original path' : 'Open Fumen';
+          foot.append(link);
           article.append(foot);
           cards.append(article);
         });
@@ -2100,13 +2452,13 @@
         if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
         if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #historyGrid input')) syncQuickQueueFromControls();
         updatePattern();
+        scheduleProbabilityUpdate();
       }
     });
-    $('queueQuickInput').addEventListener('input', applyQuickQueueInput);
-    $('clearQueueButton').addEventListener('click', clearQueueToDefaults);
-    for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', updatePattern);
+    $('queueQuickInput').addEventListener('input', () => { applyQuickQueueInput(); scheduleProbabilityUpdate(); });
+    $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
+    for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('pathButton').addEventListener('click', () => runSolver('path'));
-    $('percentButton').addEventListener('click', () => runSolver('percent'));
     $('setupButton').addEventListener('click', () => $('setupModal').classList.remove('hidden'));
     $('viewResultsButton').addEventListener('click', () => {
       if ($('resultsModal').classList.contains('hidden')) showResultArea();
@@ -2123,9 +2475,10 @@
     $('manualPatternToggle').addEventListener('change', () => {
       $('manualPatternPanel').classList.toggle('hidden', !$('manualPatternToggle').checked);
       updatePattern();
+      scheduleProbabilityUpdate();
     });
-    $('manualPatternInput').addEventListener('input', updatePattern);
-    $('manualPatternInput').addEventListener('change', updatePattern);
+    $('manualPatternInput').addEventListener('input', () => { updatePattern(); scheduleProbabilityUpdate(); });
+    $('manualPatternInput').addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('copyPatternButton').addEventListener('click', async () => {
       if (!state.lastPattern) return;
       try { await navigator.clipboard.writeText(state.lastPattern); $('copyPatternButton').textContent = 'Copied'; setTimeout(()=> $('copyPatternButton').textContent='Copy', 1300); }
@@ -2136,16 +2489,43 @@
       if (!btn) return;
       state.kind = btn.dataset.kind; state.visibleLimit = 12; updateTabs(); renderPathResults();
     });
-    for (const [id,key] of [['filterB2B','b2b'],['filterCombo','combo'],['filterIQuad','iQuad'],['filterNoDuplicates','noDuplicates']]) {
-      $(id).addEventListener('change', () => {
-        state.filters[key] = $(id).checked;
-        state.visibleLimit = 12;
-        renderPathResults();
-      });
-    }
+    $('filterNoDuplicates').addEventListener('change', () => {
+      state.filters.noDuplicates = $('filterNoDuplicates').checked;
+      state.visibleLimit = 12;
+      updateTabs();
+      renderPathResults();
+    });
+    const filterMenu = $('filterMenu');
+    const filterPanel = $('filterMenuPanel');
+    const placeFilterPanel = () => {
+      if (!filterMenu?.open || !filterPanel?.classList.contains('filter-menu-panel-floating')) return;
+      const anchor = filterMenu.querySelector('summary');
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(340, window.innerWidth - 24);
+      filterPanel.style.width = `${width}px`;
+      filterPanel.style.maxHeight = `${Math.max(180, Math.min(560, window.innerHeight * .7))}px`;
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      const estimatedHeight = Math.min(filterPanel.scrollHeight || 210, window.innerHeight * .7);
+      let top = rect.bottom + 8;
+      if (top + estimatedHeight > window.innerHeight - 12) top = Math.max(12, rect.top - estimatedHeight - 8);
+      filterPanel.style.left = `${left}px`;
+      filterPanel.style.top = `${top}px`;
+    };
+    filterMenu.addEventListener('toggle', () => {
+      if (filterMenu.open) {
+        if (!filterPanel.classList.contains('filter-menu-panel-floating')) document.body.appendChild(filterPanel);
+        filterPanel.classList.add('filter-menu-panel-floating');
+        placeFilterPanel();
+      } else {
+        filterPanel.classList.remove('filter-menu-panel-floating');
+        filterPanel.style.left = filterPanel.style.top = filterPanel.style.width = filterPanel.style.maxHeight = '';
+        filterMenu.appendChild(filterPanel);
+      }
+    });
+    window.addEventListener('resize', placeFilterPanel);
+    window.addEventListener('scroll', placeFilterPanel, true);
     document.addEventListener('click', event => {
-      const menu = $('filterMenu');
-      if (menu && menu.open && !menu.contains(event.target)) menu.open = false;
+      if (filterMenu && filterMenu.open && !filterMenu.contains(event.target) && !filterPanel.contains(event.target)) filterMenu.open = false;
     });
     $('loadMoreButton').addEventListener('click', () => { state.visibleLimit += 12; renderPathResults(); });
     $('openOutputButton').addEventListener('click', async () => {
@@ -2160,9 +2540,10 @@
       const seq = getInputs().sequence;
       if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
       updatePattern();
+      scheduleProbabilityUpdate();
     });
-    $('currentBagCount').addEventListener('input', updatePattern);
-    $('nextBagCount').addEventListener('input', updatePattern);
+    $('currentBagCount').addEventListener('input', () => { updatePattern(); scheduleProbabilityUpdate(); });
+    $('nextBagCount').addEventListener('input', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('currentBagCount').value = '5';
     $('boundaryControl').classList.add('hidden');
     setEditorPaint('X', false);
