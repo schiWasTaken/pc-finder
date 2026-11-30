@@ -406,7 +406,7 @@
                   <summary><span>Filter</span><span class="filter-count" id="filterCount">0</span></summary>
                   <div class="filter-menu-panel" id="filterMenuPanel">
                     <label class="checkline"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
-                    <div class="filter-note">This filter checks the piece set after search. B2B and Quad End search alternative queue orders against each target layout; Combo uses a separate Path replay check.</div>
+                    <div class="filter-note">This filter checks the piece set after search. B2B and Quad End use Tetris Workout to test reachable placement orders against each Solution Finder target layout, including SRS+ kicks and all-spins. Combo retains its separate Path replay check. The second layer searches permutations of the target layout’s piece set; it does not yet model the original queue/hold feed.</div>
                   </div>
                 </details>
                 <span class="filter-summary" id="filterSummary">All solutions</span>
@@ -474,6 +474,11 @@
       evaluationSeen: new Set(),
       evaluationAttempted: new Set(),
       evaluationDiagnosticSeen: new Set(),
+      targetWorker: null,
+      targetWorkerBlobUrl: null,
+      targetSearchRunId: null,
+      targetSearchCancelled: false,
+      tetrisWorkoutLoadPromise: null,
       visibleLimit: 12,
       busy: false,
       hasResults: false,
@@ -1530,7 +1535,7 @@
     function kindLabel(kind) { return ({ b2b:'B2B', combo:'Combo', iQuad:'Quad End' })[kind] || kind; }
 
     function makeSpecialParsed(kind, results) {
-      const title = kind === 'b2b' ? 'B2B-preserving placement paths' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Quad End placement paths');
+      const title = kind === 'b2b' ? 'B2B-preserving reachable setups' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Reachable Quad End setups');
       return {
         kind, total:results.length, results, inputSequences:results.find(result => result.totalQueues != null)?.totalQueues ?? null, allHref:'', headerText:`${results.length} verified target layouts`,
         sections:results.length ? [{ key:'verified', title, results }] : []
@@ -1574,6 +1579,464 @@
       }
     }
 
+    const TETRIS_WORKOUT_CORE_FILES = ['pieces.js','board.js','srs.js','spin.js','search.js'];
+    const TETRIS_WORKOUT_BASE_URL = 'https://andrewemets.github.io/TetrisWorkout/js/';
+
+    async function loadTetrisWorkoutEngine() {
+      if (window.TW?.Search?.search && Array.isArray(window.TW.sources)) return window.TW;
+      if (state.tetrisWorkoutLoadPromise) return state.tetrisWorkoutLoadPromise;
+      state.tetrisWorkoutLoadPromise = (async () => {
+        for (const file of TETRIS_WORKOUT_CORE_FILES) {
+          const src = `${TETRIS_WORKOUT_BASE_URL}${file}?pcfinder=20261130`;
+          await new Promise((resolve, reject) => {
+            const existing = [...document.scripts].find(script => script.src === src);
+            if (existing?.dataset.loaded === 'true') { resolve(); return; }
+            const script = existing || document.createElement('script');
+            script.src = src;
+            script.async = false;
+            script.dataset.pcfTetrisWorkout = 'true';
+            script.onload = () => { script.dataset.loaded = 'true'; resolve(); };
+            script.onerror = () => { if (script.parentNode) script.parentNode.removeChild(script); reject(new Error(`Could not load Tetris Workout core module ${file} from ${src}. Check your internet connection or the upstream project URL.`)); };
+            if (!existing) document.head.appendChild(script);
+          });
+        }
+        if (!window.TW?.Search?.search || !window.TW?.Board || !window.TW?.Pieces || !window.TW?.SRS?.tryRotate || !window.TW?.Spin?.detect || !Array.isArray(window.TW.sources) || window.TW.sources.length < 5) {
+          throw new Error('Tetris Workout loaded, but its expected Board / Pieces / Search API was not found.');
+        }
+        return window.TW;
+      })();
+      try { return await state.tetrisWorkoutLoadPromise; }
+      catch (error) { state.tetrisWorkoutLoadPromise = null; throw error; }
+    }
+
+    function extractTargetLayoutForTetrisWorkout(code) {
+      if (!editorCodecReady || !code) throw new Error('Fumen decoder is unavailable.');
+      const pages = window.PCFinderFumenCodec.decoder.decode(code);
+      const placementPages = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+      if (!placementPages.length) throw new Error('Fumen has no locked placement pages.');
+      const firstField = pages[0]?.field;
+      if (!firstField || typeof firstField.at !== 'function') throw new Error('Fumen has no starting field.');
+
+      const initialRows = Array.from({length:EDITOR_HEIGHT}, (_, y) => {
+        let row = '';
+        for (let x=0; x<10; x++) {
+          const value = pieceColorKey(firstField.at(x,y));
+          row += value === 'X' ? 'X' : (PIECES.includes(value) ? value : '.');
+        }
+        return row;
+      });
+
+      let rowOrigins = Array.from({length:EDITOR_HEIGHT}, (_, y) => y);
+      let nextOrigin = EDITOR_HEIGHT;
+      const placements = [];
+      for (const page of placementPages) {
+        if (page.flags?.mirror || page.flags?.rise) throw new Error('Mirrored or rising Fumen pages are not supported by the target-layout adapter.');
+        const applied = applyFumenOperation(page.field, page);
+        const cells = applied.positions.map(pos => {
+          const staticY = rowOrigins[pos.y];
+          if (staticY == null) throw new Error('Could not map a Fumen placement back to its static target row.');
+          return [pos.x, staticY];
+        });
+        if (cells.length !== 4 || new Set(cells.map(cell => cell.join(','))).size !== 4) throw new Error('Fumen contains an invalid tetromino placement.');
+        placements.push({type:page.operation.type, cells});
+        const cleared = new Set(applied.clearedRows);
+        rowOrigins = rowOrigins.filter((_, y) => !cleared.has(y));
+        while (rowOrigins.length < EDITOR_HEIGHT) rowOrigins.push(nextOrigin++);
+      }
+      if (placements.length > 10) throw new Error(`This second layer currently supports up to 10 placements per target; this Fumen has ${placements.length}.`);
+      return {code, initialRows, placements, signature:staticPlacementSignature(code)};
+    }
+
+    function buildTetrisWorkoutWorkerSource(moduleSources) {
+      const modules = moduleSources.map(source => `(${source})(TW);`).join('\n');
+      return `
+        self.TW = { sources:[], module: function(fn) { fn(TW); } };
+        const TW = self.TW;
+        ${modules}
+        let cancelled = false;
+        const delay = () => new Promise(resolve => setTimeout(resolve, 0));
+        const idType = TW.Pieces.ID_TYPE;
+        const typeId = TW.Pieces.TYPE_ID;
+        const stackId = TW.Pieces.STACK_ID;
+        const width = TW.Board.W;
+        const height = TW.Board.H;
+
+        function boardKey(board) {
+          let key = '';
+          for (let i=0; i<board.cells.length; i++) key += String.fromCharCode(board.cells[i]);
+          return key;
+        }
+        function cellsKey(cells) {
+          return cells.map(cell => cell.join(',')).sort().join(';');
+        }
+        function makeBoard(layout) {
+          const board = new TW.Board();
+          for (let fy=0; fy<layout.initialRows.length; fy++) {
+            const row = layout.initialRows[fy] || '';
+            for (let x=0; x<width; x++) {
+              const ch = (row[x] || '.').toUpperCase();
+              if (typeId[ch]) board.set(x, height - 1 - fy, typeId[ch]);
+              else if (ch === 'X' || ch === '#') board.set(x, height - 1 - fy, stackId);
+            }
+          }
+          return board;
+        }
+        function initialOrigins() {
+          return Array.from({length:height}, (_, fy) => fy < 23 ? fy : null);
+        }
+        function frameFor(board, piece, lines, spin, path, allClear) {
+          const fieldRows = [];
+          for (let fy=0; fy<23; fy++) {
+            const row = [];
+            for (let x=0; x<width; x++) {
+              const value = board.get(x, height - 1 - fy);
+              row.push(value === stackId ? 'X' : (idType[value] || ''));
+            }
+            fieldRows.push(row);
+          }
+          const cells = TW.Pieces.cellsOf(piece).map(([x,y]) => [x, height - 1 - y]);
+          return {type:piece.type, lines, spin:spin || 'none', path:path || [], allClear:!!allClear, fieldRows, cells};
+        }
+        function difficultClear(lines, spin, allClear) {
+          return lines > 0 && (allClear || lines === 4 || spin !== 'none');
+        }
+        function updateOrigins(origins, fullRows) {
+          if (!fullRows.length) return origins;
+          const clearedFumenRows = new Set(fullRows.map(y => height - 1 - y));
+          const next = origins.filter((_, fy) => !clearedFumenRows.has(fy));
+          let nextOrigin = 23;
+          for (const value of origins) if (Number.isInteger(value) && value >= nextOrigin) nextOrigin = value + 1;
+          while (next.length < height) next.push(nextOrigin++);
+          return next;
+        }
+        function cloneSteps(steps) { return steps.map(step => ({...step, fieldRows:step.fieldRows.map(row=>row.slice()), cells:step.cells.map(cell=>cell.slice()), path:step.path.slice()})); }
+
+        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress) {
+          const board = makeBoard(layout);
+          const pieces = layout.placements || [];
+          const count = pieces.length;
+          if (!count || count > 10) return {nodes:0, complete:true, reason:'unsupported placement count'};
+          const allMask = (1 << count) - 1;
+          const seen = new Set();
+          const reachability = new Map();
+          const found = {};
+          let nodes = 0, capped = false, timedOut = false;
+          const wantB2B = requestedKinds.includes('b2b');
+          const wantQuad = requestedKinds.includes('iQuad');
+          function getSearch(currentBoard, type) {
+            const key = boardKey(currentBoard) + ':' + type;
+            let result = reachability.get(key);
+            if (!result) {
+              result = TW.Search.search(currentBoard, type);
+              reachability.set(key, result);
+            }
+            return result;
+          }
+          function isDone() { return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad); }
+
+          async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult) {
+            if (cancelled) return true;
+            if (performance.now() >= deadline) { timedOut = true; return true; }
+            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0');
+            if (seen.has(stateKey)) return false;
+            seen.add(stateKey);
+            nodes++;
+            if (nodes > perLayoutLimit) { capped = true; return true; }
+            if ((nodes & 63) === 0) {
+              await delay();
+              if (cancelled) return true;
+              if (performance.now() >= deadline) { timedOut = true; return true; }
+              if (onProgress) onProgress(nodes);
+            }
+            let remainingI = false;
+            if (wantQuad && !found.iQuad) {
+              for (let i=0; i<count; i++) if ((remainingMask & (1 << i)) && pieces[i].type === 'I') { remainingI = true; break; }
+            }
+            if (wantB2B && !found.b2b && !b2bStillValid && (!wantQuad || found.iQuad || !remainingI)) return false;
+            if (wantQuad && !found.iQuad && !remainingI && (!wantB2B || found.b2b || !b2bStillValid)) return false;
+            if (remainingMask === 0) {
+              if (!currentBoard.isEmpty()) return false;
+              if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = cloneSteps(steps);
+              const last = steps[steps.length - 1];
+              if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4 && last.allClear) found.iQuad = cloneSteps(steps);
+              return isDone();
+            }
+
+            const options = [];
+            for (let i=0; i<count; i++) {
+              const bit = 1 << i;
+              if (!(remainingMask & bit)) continue;
+              const target = pieces[i];
+              const wanted = [];
+              let mappable = true;
+              for (const [x, staticY] of target.cells) {
+                const dynamicFy = origins.indexOf(staticY);
+                if (dynamicFy < 0 || dynamicFy >= height) { mappable = false; break; }
+                wanted.push([x, height - 1 - dynamicFy]);
+              }
+              if (!mappable) continue;
+              if (wanted.some(([x,y]) => currentBoard.blocked(x,y))) continue;
+              const wantedKey = cellsKey(wanted);
+              const result = getSearch(currentBoard, target.type);
+              for (const placement of result.placements) {
+                const actualKey = cellsKey(TW.Pieces.cellsOf(placement));
+                if (actualKey !== wantedKey) continue;
+                const nextBoard = currentBoard.clone();
+                nextBoard.place(placement);
+                const fullRows = nextBoard.fullRows();
+                const lines = nextBoard.clearLines();
+                const allClear = nextBoard.isEmpty();
+                const isDifficult = difficultClear(lines, placement.spin || 'none', allClear);
+                const nextB2BValid = b2bStillValid && (lines === 0 || isDifficult);
+                const path = result.pathTo(placement) || [];
+                const frame = frameFor(currentBoard, placement, lines, placement.spin || 'none', path, allClear);
+                const nextOrigins = updateOrigins(origins, fullRows);
+                const bottomY = Math.max(...wanted.map(cell => cell[1]));
+                const quadFinish = wantQuad && remainingMask === bit && target.type === 'I' && lines === 4 && allClear;
+                const score = (quadFinish ? 10000 : 0) + (isDifficult ? 20 : 0) + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
+                options.push({index:i, board:nextBoard, origins:nextOrigins, frame, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, score});
+              }
+            }
+            options.sort((a,b) => b.score - a.score);
+            for (const option of options) {
+              steps.push(option.frame);
+              const stop = await visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult);
+              steps.pop();
+              if (stop || isDone()) return true;
+              if (cancelled || timedOut || capped) return true;
+            }
+            return false;
+          }
+
+          await visit(board, initialOrigins(), allMask, [], true, false);
+          return {
+            nodes, complete:!capped && !timedOut && !cancelled,
+            capped, timedOut, cancelled,
+            b2b:found.b2b || null,
+            iQuad:found.iQuad || null
+          };
+        }
+
+        async function runSearch(message) {
+          const started = performance.now();
+          const budgetMs = Math.max(1000, Math.min(100000, Number(message.budgetMs) || 100000));
+          const deadline = started + budgetMs;
+          const layouts = message.layouts || [];
+          const requestedKinds = message.kinds || [];
+          const nodeLimit = Math.max(100, Number(message.nodeLimit) || 6000);
+          let processed = 0, totalNodes = 0, incomplete = 0, foundCount = 0, timedOut = false;
+          self.postMessage({type:'progress', processed:0, total:layouts.length, nodes:0, elapsedMs:0, message:'Tetris Workout core ready; starting target-layout search.'});
+          for (let i=0; i<layouts.length; i++) {
+            if (cancelled) break;
+            if (performance.now() >= deadline) { timedOut = true; break; }
+            const layout = layouts[i];
+            try {
+              const reportActive = layoutNodes => self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes + layoutNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, activeLayout:i+1, layoutNodes});
+              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive);
+              totalNodes += result.nodes;
+              if (result.b2b) {
+                foundCount++;
+                self.postMessage({type:'result', kind:'b2b', code:layout.code, steps:result.b2b, nodes:result.nodes});
+              }
+              if (result.iQuad) {
+                foundCount++;
+                self.postMessage({type:'result', kind:'iQuad', code:layout.code, steps:result.iQuad, nodes:result.nodes});
+              }
+              if (!result.complete && !result.cancelled) incomplete++;
+              if (result.timedOut) timedOut = true;
+              processed++;
+            } catch (error) {
+              incomplete++;
+              self.postMessage({type:'layout-error', code:layout.code, message:error?.message || String(error)});
+              processed++;
+            }
+            self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount});
+            await delay();
+            if (timedOut || cancelled) break;
+          }
+          self.postMessage({type:'done', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, timedOut, cancelled});
+        }
+
+        self.onmessage = event => {
+          const message = event.data || {};
+          if (message.type === 'cancel') { cancelled = true; return; }
+          if (message.type === 'search') runSearch(message).catch(error => self.postMessage({type:'error', message:error?.stack || error?.message || String(error)}));
+        };
+        self.postMessage({type:'ready', api:{board:!!TW.Board, pieces:!!TW.Pieces, search:!!TW.Search}});
+      `;
+    }
+
+    async function createTetrisWorkoutWorker() {
+      const engine = await loadTetrisWorkoutEngine();
+      const modules = Array.isArray(engine.sources) ? engine.sources.slice(0, 5) : [];
+      if (modules.length !== 5) throw new Error(`Expected 5 Tetris Workout core modules, found ${modules.length}.`);
+      const blob = new Blob([buildTetrisWorkoutWorkerSource(modules)], {type:'text/javascript'});
+      const blobUrl = URL.createObjectURL(blob);
+      const worker = new Worker(blobUrl);
+      worker.__pcfBlobUrl = blobUrl;
+      return worker;
+    }
+
+    function convertTetrisWorkoutFrames(frames) {
+      return (frames || []).map(frame => {
+        const fieldRows = frame.fieldRows || [];
+        const field = {at:(x,y) => fieldRows[y]?.[x] || ''};
+        const positions = (frame.cells || []).map(([x,y]) => ({x,y}));
+        return {
+          field,
+          operation:{type:frame.type},
+          mino:() => ({positions:() => positions}),
+          __twLines:Number(frame.lines || 0),
+          __twSpin:frame.spin || 'none',
+          __twPath:Array.isArray(frame.path) ? frame.path : [],
+          __twAllClear:!!frame.allClear,
+          __twLabel:`${frame.type} piece${frame.spin && frame.spin !== 'none' ? ` · ${frame.type === 'T' ? 'T-spin' : 'All-spin'} ${frame.spin}` : ''}`
+        };
+      });
+    }
+
+    async function runTetrisWorkoutSecondLayer(runId, kinds) {
+      const sourceResults = state.parsed.unique?.results || [];
+      if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from Solution Finder first.');
+      const activeFilters = getActiveSolutionFilters();
+      const selectedResults = activeFilters.length ? sourceResults.filter(result => resultPassesFilters(result, activeFilters)) : sourceResults;
+      const layouts = [];
+      const seenLayouts = new Set();
+      const skipped = [];
+      for (const result of selectedResults) {
+        const code = extractFumenCode(result.href);
+        if (!code || seenLayouts.has(code)) continue;
+        seenLayouts.add(code);
+        try {
+          const layout = extractTargetLayoutForTetrisWorkout(code);
+          if (!layout.placements.length) continue;
+          layouts.push(layout);
+        } catch (error) {
+          skipped.push({code, reason:error.message || String(error)});
+        }
+      }
+      if (!layouts.length) throw new Error(`No usable Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
+
+      const TW = await loadTetrisWorkoutEngine();
+      if (state.targetSearchCancelled) return {cancelled:true, processed:0, total:layouts.length};
+      const worker = await createTetrisWorkoutWorker();
+      state.targetWorker = worker;
+      state.targetSearchRunId = runId;
+      state.targetWorkerBlobUrl = worker.__pcfBlobUrl;
+      state.evaluationStatus = {
+        status:'running', totalCandidates:layouts.length, processedByKind:{}, checkedOrdersByKind:{},
+        kindStatus:Object.fromEntries(kinds.map(kind => [kind,'running'])), kindErrors:{}, results:{},
+        logs:[]
+      };
+      $('abortSearchButton').classList.remove('hidden');
+      $('abortSearchButton').disabled = false;
+      $('abortSearchButton').textContent = 'Abort search';
+      $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Solution Finder Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a 100-second second-layer budget and at most 6,000 memoized order states per target. The current pass permutes the target layout’s piece set; it does not yet simulate the original queue/hold feed.\n`;
+      if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
+      if (TW?.Search?.search) $('consoleOutput').textContent += 'Tetris Workout Board/Pieces/Search APIs verified in the page context; worker bootstrap created from upstream core modules.\n';
+      $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+
+      const workerDone = new Promise((resolve, reject) => {
+        let ready = false;
+        let settled = false;
+        const settle = (error, value) => {
+          if (settled) return;
+          settled = true;
+          if (error) reject(error); else resolve(value);
+        };
+        worker.onmessage = event => {
+          const message = event.data || {};
+          if (message.type === 'ready') {
+            ready = true;
+            if (state.targetSearchCancelled) worker.postMessage({type:'cancel'});
+            worker.postMessage({type:'search', layouts, kinds, budgetMs:100000, nodeLimit:6000});
+            return;
+          }
+          if (message.type === 'progress') {
+            const status = state.evaluationStatus || {};
+            status.processedByKind = Object.fromEntries(kinds.map(kind => [kind, message.processed || 0]));
+            status.checkedOrdersByKind = Object.fromEntries(kinds.map(kind => [kind, message.nodes || 0]));
+            status.totalCandidates = message.total || layouts.length;
+            status.currentKind = `Tetris Workout: ${message.processed || 0}/${message.total || layouts.length} target layouts${message.activeLayout ? ` · active ${message.activeLayout}${message.layoutNodes ? ` (${message.layoutNodes} states)` : ''}` : ''}`;
+            status.status = 'running';
+            state.evaluationStatus = status;
+            if (message.processed && (message.processed === message.total || message.processed % 10 === 0)) {
+              $('consoleOutput').textContent += `Tetris Workout progress: ${message.processed}/${message.total} layouts · ${Number(message.nodes||0).toLocaleString()} search states · ${(Number(message.elapsedMs||0)/1000).toFixed(1)}s · ${message.foundCount||0} verified setups · ${message.incomplete||0} incomplete layouts.\n`;
+              $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+            }
+            updateTabs(); updateViewResultsButton();
+            if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+            return;
+          }
+          if (message.type === 'layout-error') {
+            $('consoleOutput').textContent += `[Tetris Workout layout] ${message.code}: ${message.message}\n`;
+            return;
+          }
+          if (message.type === 'result') {
+            const steps = convertTetrisWorkoutFrames(message.steps || []);
+            const order = steps.map(step => step.operation.type).join(' → ');
+            const lines = steps.reduce((sum, step) => sum + step.__twLines, 0);
+            const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
+            const last = steps[steps.length - 1];
+            const verification = message.kind === 'b2b'
+              ? `All line clears are difficult clears · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
+              : `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`;
+            appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, false);
+            $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
+            $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+            updateTabs(); updateViewResultsButton();
+            if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+            return;
+          }
+          if (message.type === 'done') {
+            worker.terminate();
+            const complete = !message.timedOut && !message.cancelled && message.processed === message.total && !message.incomplete;
+            const statusText = message.cancelled ? 'cancelled' : message.timedOut ? 'time budget reached' : message.incomplete ? 'partially explored' : 'complete';
+            state.evaluationStatus = {
+              ...(state.evaluationStatus || {}), status:complete ? 'complete' : statusText,
+              done:true, totalCandidates:message.total, processedByKind:Object.fromEntries(kinds.map(kind => [kind,message.processed])),
+              checkedOrdersByKind:Object.fromEntries(kinds.map(kind => [kind,message.nodes])),
+              kindStatus:Object.fromEntries(kinds.map(kind => [kind, message.cancelled ? 'cancelled' : complete ? 'complete' : 'partial'])),
+              incompleteLayouts:message.incomplete, timedOut:message.timedOut, cancelled:message.cancelled, elapsedMs:message.elapsedMs, searchNodes:message.nodes
+            };
+            $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${message.processed}/${message.total} layouts, ${Number(message.nodes||0).toLocaleString()} search states, ${(Number(message.elapsedMs||0)/1000).toFixed(1)} seconds, ${message.foundCount||0} verified setups, ${message.incomplete||0} layouts not fully searched.\n`;
+            if (message.timedOut || message.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
+            $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+            state.targetWorker = null;
+            if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
+            state.targetWorkerBlobUrl = null;
+            settle(null, message);
+          }
+          if (message.type === 'error') {
+            worker.terminate();
+            state.targetWorker = null;
+            if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
+            state.targetWorkerBlobUrl = null;
+            settle(new Error(message.message || 'Tetris Workout worker failed.'));
+          }
+        };
+        worker.onerror = event => {
+          worker.terminate();
+          state.targetWorker = null;
+          if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
+          state.targetWorkerBlobUrl = null;
+          settle(new Error(event.message || 'Tetris Workout worker crashed while searching.'));
+        };
+      });
+
+      try {
+        const finalState = await workerDone;
+        return finalState;
+      } finally {
+        worker.terminate();
+        if (state.targetWorker === worker) state.targetWorker = null;
+        if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
+        state.targetWorkerBlobUrl = null;
+        if (state.targetSearchRunId === runId) state.targetSearchRunId = null;
+      }
+    }
+
     function passesNativeB2BReplay(analysis) {
       if (!analysis?.ok || !analysis.perfectClear) return false;
       for (const step of analysis.steps) {
@@ -1604,26 +2067,28 @@
       return '';
     }
 
-    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null) {
+    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null, animationFrames=null, useOriginalStats=true) {
       const key = `${kind}|${sourceCode}|${sequence}`;
       if (state.evaluationSeen.has(key)) return false;
       state.evaluationSeen.add(key);
       const original = findOriginalUniqueResult(sourceCode) || {};
       const code = reorderedCode || sourceCode;
       const hasCoverCount = Number.isFinite(Number(queueCount)) && Number.isFinite(Number(totalQueues)) && Number(totalQueues) > 0;
-      const probability = hasCoverCount ? (Number(queueCount) / Number(totalQueues)) * 100 : (Number.isFinite(original.probability) ? original.probability : -1);
+      const probability = hasCoverCount ? (Number(queueCount) / Number(totalQueues)) * 100 : (useOriginalStats && Number.isFinite(original.probability) ? original.probability : -1);
       const row = {
         href:code,
         sourceCode,
         sequence,
         description:sequence ? `${sequenceLabel}: ${sequence}` : verification,
         sequenceLabel,
-        percent:hasCoverCount ? `${probability.toFixed(2)}%` : (original.percent || ''),
+        percent:hasCoverCount ? `${probability.toFixed(2)}%` : (useOriginalStats ? (original.percent || '') : 'Verified'),
         probability,
-        count:hasCoverCount ? Number(queueCount) : (original.count || ''),
+        count:hasCoverCount ? Number(queueCount) : (useOriginalStats ? (original.count || '') : ''),
         totalQueues:hasCoverCount ? Number(totalQueues) : null,
         verification:verification || '',
-        overviewOnly:!!overviewOnly
+        overviewOnly:!!overviewOnly,
+        engine:animationFrames?.length ? 'tetris-workout' : '',
+        animationFrames:animationFrames || null
       };
       const current = state.specialParsed[kind]?.sections?.[0]?.results || [];
       current.push(row);
@@ -1632,7 +2097,16 @@
     }
 
     async function processEvaluationSnapshot(snapshot) {
-      state.evaluationStatus = snapshot;
+      const previousStatus = state.evaluationStatus || {};
+      state.evaluationStatus = {
+        ...previousStatus,
+        ...snapshot,
+        processedByKind:{...(previousStatus.processedByKind || {}), ...(snapshot.processedByKind || {})},
+        checkedOrdersByKind:{...(previousStatus.checkedOrdersByKind || {}), ...(snapshot.checkedOrdersByKind || {})},
+        kindStatus:{...(previousStatus.kindStatus || {}), ...(snapshot.kindStatus || {})},
+        kindErrors:{...(previousStatus.kindErrors || {}), ...(snapshot.kindErrors || {})},
+        results:{...(previousStatus.results || {}), ...(snapshot.results || {})}
+      };
       if (Array.isArray(snapshot.logs)) {
         const previous = $('consoleOutput').dataset.evaluationLogCount || '0';
         const count = Number(previous);
@@ -1648,34 +2122,25 @@
           const sourceCode = candidate.sourceCode;
           const sequences = candidate.sequences || [];
 
-          // Cover has already tested the queue orders against this target layout.
-          // Its Fumen pages are a placement arrangement, not a lock-order replay.
-          // Do not feed these results through analyzeSolutionFumen: doing so would
-          // reintroduce the exact false negative this search is meant to avoid.
+          // Legacy Cover output is still understood for compatibility with a
+          // previously started evaluation job, but new B2B/Quad searches never
+          // invoke Cover. Their second layer is the Tetris Workout target solver.
           if (String(candidate.mode || '').startsWith('cover-')) {
             const queueCount = Number(candidate.sequenceCount || 0);
             const totalQueues = Number(candidate.totalQueues || 0);
             const verification = kind === 'b2b'
-              ? `Solution Finder Cover verified native B2B (Tetris/T-Spin chain) · ${queueCount.toLocaleString()} compatible queues`
-              : `Solution Finder Cover verified a final four-line clear · ${queueCount.toLocaleString()} compatible queues`;
+              ? `Legacy Solution Finder Cover verified native B2B (Tetris/T-Spin chain) · ${queueCount.toLocaleString()} compatible queues`
+              : `Legacy Solution Finder Cover verified a final four-line clear · ${queueCount.toLocaleString()} compatible queues`;
             const examples = sequences.slice(0, 4);
             const queueExamples = examples.join(' · ');
             const resultKey = `${kind}|${sourceCode}|${queueExamples}`;
             if (queueExamples && !state.evaluationSeen.has(resultKey)) {
-              const animationCode = findMatchingChronologicalFumen(kind, sourceCode, candidate.animationCandidates || []);
-              const animatedVerification = animationCode
-                ? `${verification} · chronological setup replay reconstructed from ${candidate.animationSequence || examples[0]}`
-                : verification;
-              if (candidate.animationCandidates?.length && !animationCode) {
-                $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Cover animation] ${kindLabel(kind)}: Path returned ${candidate.animationCandidates.length} candidates for ${candidate.animationSequence || examples[0]}, but none matched and passed chronological ${kindLabel(kind)} validation for target ${sourceCode}; retaining the verified static layout.`;
-              }
-              appendSpecialResult(kind, sourceCode, queueExamples, animationCode || sourceCode, animatedVerification, !animationCode, 'Queue examples', queueCount, totalQueues);
+              appendSpecialResult(kind, sourceCode, queueExamples, sourceCode, verification, true, 'Queue examples', queueCount, totalQueues);
             }
             continue;
           }
 
-          // Combo does not have a native Cover mode, so its Path CSV candidates
-          // still use the wrapper's chronological Fumen replay check.
+          // Combo remains the Solution Finder Path-CSV replay filter.
           const analysis = analyzeSolutionFumen(sourceCode);
           const diagnosticKey = `${kind}|${sourceCode}`;
           if (!state.evaluationDiagnosticSeen.has(diagnosticKey)) {
@@ -1710,53 +2175,95 @@
     async function startExtendedSearch(runId, kinds) {
       state.evaluationKinds = kinds;
       state.evaluationJobId = null;
-      state.evaluationStatus = { status:'running', totalCandidates:0, processedByKind:{}, kindStatus:{}, results:{} };
+      state.targetSearchCancelled = false;
+      state.evaluationStatus = {status:'running', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{}, kindStatus:Object.fromEntries(kinds.map(kind => [kind,'queued'])), kindErrors:{}, results:{}};
       state.evaluationSeen = new Set();
       state.evaluationAttempted = new Set();
       state.evaluationDiagnosticSeen = new Set();
-      state.specialParsed = { b2b:null, combo:null, iQuad:null };
-      // Do not seed these tabs by replaying the Fumen's source page order.
-      // B2B and Quad End require alternative queue-order checks by Cover;
-      // Combo is populated only after its dedicated Path-CSV replay pass.
+      state.specialParsed = {b2b:null, combo:null, iQuad:null};
       updateTabs();
       updateViewResultsButton();
-      const started = await api('/api/evaluate', {
-        method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
-        body:new URLSearchParams({runId, kinds:kinds.join(',')}).toString()
-      });
-      state.evaluationJobId = started.jobId;
       $('abortSearchButton').classList.remove('hidden');
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
+
+      const localKinds = kinds.filter(kind => kind === 'b2b' || kind === 'iQuad');
+      if (localKinds.length) {
+        try {
+          await runTetrisWorkoutSecondLayer(runId, localKinds);
+        } catch (error) {
+          const message = error.message || String(error);
+          state.evaluationStatus = state.evaluationStatus || {};
+          state.evaluationStatus.kindStatus = {...(state.evaluationStatus.kindStatus || {}), ...Object.fromEntries(localKinds.map(kind => [kind,'error']))};
+          state.evaluationStatus.kindErrors = {...(state.evaluationStatus.kindErrors || {}), ...Object.fromEntries(localKinds.map(kind => [kind,message]))};
+          state.evaluationStatus.done = true;
+          state.evaluationStatus.status = 'error';
+          $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Tetris Workout] ERROR: ${message}\n`;
+        }
+      }
+
+      // Solution Finder remains responsible for Combo's chronological Path
+      // CSV replay. B2B and Quad End are deliberately excluded from the server
+      // job because Cover's native rules are not the requested TETR.IO model.
+      if (kinds.includes('combo') && !state.targetSearchCancelled) {
+        const started = await api('/api/evaluate', {
+          method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+          body:new URLSearchParams({runId, kinds:'combo'}).toString()
+        });
+        state.evaluationJobId = started.jobId;
+        let done = false;
+        while (!done && state.evaluationJobId === started.jobId) {
+          const snapshot = await api(`/api/evaluate-status?jobId=${encodeURIComponent(started.jobId)}`);
+          await processEvaluationSnapshot(snapshot);
+          done = !!snapshot.done;
+          if (!done) await new Promise(resolve => window.setTimeout(resolve, 700));
+        }
+        if (state.evaluationJobId === started.jobId) state.evaluationJobId = null;
+      }
+
+      const finalStatus = state.evaluationStatus || {};
+      if (state.targetSearchCancelled) {
+        finalStatus.kindStatus = {...(finalStatus.kindStatus || {}), ...Object.fromEntries(kinds.filter(kind => ['b2b','iQuad'].includes(kind)).map(kind => [kind,'cancelled']))};
+        finalStatus.cancelled = true;
+      } else {
+        for (const kind of kinds) {
+          if (finalStatus.kindStatus?.[kind] === 'queued') finalStatus.kindStatus[kind] = 'complete';
+        }
+      }
+      finalStatus.done = true;
+      if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
+      state.evaluationStatus = finalStatus;
+      $('abortSearchButton').classList.add('hidden');
+      $('abortSearchButton').disabled = false;
+      $('abortSearchButton').textContent = 'Abort search';
+      $('resultStatus').textContent += state.evaluationStatus?.cancelled || state.targetSearchCancelled ? ' · Extended checks cancelled' : ' · Extended checks complete';
+      updateTabs();
       updateViewResultsButton();
-      let done = false;
-      while (!done && state.evaluationJobId === started.jobId) {
-        const snapshot = await api(`/api/evaluate-status?jobId=${encodeURIComponent(started.jobId)}`);
-        await processEvaluationSnapshot(snapshot);
-        done = !!snapshot.done;
-        if (!done) await new Promise(resolve => window.setTimeout(resolve, 700));
-      }
-      if (state.evaluationJobId === started.jobId) {
-        $('abortSearchButton').classList.add('hidden');
-        $('abortSearchButton').disabled = false;
-        $('abortSearchButton').textContent = 'Abort search';
-        $('resultStatus').textContent += state.evaluationStatus?.cancelled ? ' · Extended checks cancelled' : ' · Extended path checks complete';
-        if (state.evaluationKinds.includes(state.kind)) renderPathResults();
-      }
+      if (state.evaluationKinds.includes(state.kind)) renderPathResults();
     }
 
     async function abortCurrentSearch() {
-      const extendedRunning = state.evaluationJobId && state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
-      if (!state.busy && !extendedRunning) return;
+      const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
+      if (!state.busy && !extendedRunning && !state.targetWorker) return;
       $('abortSearchButton').disabled = true;
       $('abortSearchButton').textContent = 'Aborting…';
       try {
-        if (extendedRunning) {
-          await api('/api/evaluate-cancel', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({jobId:state.evaluationJobId}).toString() });
+        if (state.targetWorker) {
+          state.targetSearchCancelled = true;
+          state.targetWorker.postMessage({type:'cancel'});
+          $('resultStatus').textContent = 'Tetris Workout search cancellation requested…';
+          return;
+        }
+        if (extendedRunning && state.evaluationJobId) {
+          await api('/api/evaluate-cancel', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({jobId:state.evaluationJobId}).toString()});
           $('resultStatus').textContent = 'Extended path checks abort requested…';
         } else if (state.activeRequestId) {
           state.abortRequested = true;
-          await api('/api/cancel', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({requestId:state.activeRequestId}).toString() });
+          await api('/api/cancel', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'}, body:new URLSearchParams({requestId:state.activeRequestId}).toString()});
+        } else if (extendedRunning) {
+          state.targetSearchCancelled = true;
+          for (const kind of state.evaluationKinds) if (['b2b','iQuad'].includes(kind)) state.evaluationStatus.kindStatus[kind] = 'cancelled';
+          $('resultStatus').textContent = 'Extended checks cancelled before the worker started.';
         }
       } catch (error) {
         $('abortSearchButton').disabled = false;
@@ -1891,7 +2398,7 @@
           button.classList.toggle('searching', searching);
           button.disabled = !requested;
           button.innerHTML = `${labels[kind]}${searching ? '<span class="tab-spinner" aria-hidden="true"></span>' : ''}${requested && total && !enumerating ? `<span class="tab-progress">${processed}/${total}</span>` : ''}`;
-          button.title = searching ? (enumerating ? `${labels[kind]}: enumerating Path CSV candidates for Combo replay.` : `${labels[kind]} check is running: ${processed} of ${total} candidate layouts checked.`) : `${labels[kind]} verified queue-order results.`;
+          button.title = searching ? (enumerating ? `${labels[kind]}: enumerating Path CSV candidates for Combo replay.` : `${labels[kind]} check is running: ${processed} of ${total} candidate layouts checked.`) : (['b2b','iQuad'].includes(kind) ? `${labels[kind]} reachable placement-order results.` : `${labels[kind]} verified queue-order results.`);
         }
         button.classList.toggle('active', button.dataset.kind === state.kind);
       }
@@ -1941,15 +2448,18 @@
           cell.style.background = key ? (EDITOR_COLORS[key] || '#9aa7b6') : '';
         }
       }
-      const stepLabel = page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state');
+      const stepLabel = page.__twLabel || (page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state'));
       let lineLabel = '';
-      if (page.operation) {
+      if (Number(page.__twLines || 0) > 0) lineLabel = ` · ${Number(page.__twLines)}-line clear`;
+      else if (page.operation && page.__twLines == null) {
         try {
           const applied = applyFumenOperation(field, page);
           if (applied.lines > 0) lineLabel = ` · ${applied.lines}-line clear`;
         } catch (_) {}
       }
-      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}`;
+      const pathLabel = page.__twPath?.length ? ` · ${page.__twPath.join(' → ')}` : '';
+      const allClearLabel = page.__twAllClear ? ' · Perfect Clear' : '';
+      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}${allClearLabel}${pathLabel}`;
       preview.progressFill.style.width = `${((preview.index + 1) / preview.pages.length) * 100}%`;
       if (preview.playButton) {
         preview.playButton.textContent = preview.playing ? 'Ⅱ' : '▶';
@@ -2049,13 +2559,84 @@
         pane.append(caption, buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11));
         const note = document.createElement('div');
         note.className = 'solution-preview-meta';
-        note.textContent = 'This is the target placement layout, not a reconstructed lock-order animation. Solution Finder Cover verified the queue shown below; hold may defer a piece until later.';
+        note.textContent = 'This is the target placement layout, not a reconstructed lock-order animation. The second-layer placement-order search did not recover an animation for this result.';
         pane.append(note);
         wrap.append(pane);
       } catch (error) {
         const fallback = document.createElement('div');
         fallback.className = 'solution-preview-meta';
         fallback.textContent = `Could not decode this target layout: ${error.message || 'unknown error'}`;
+        wrap.append(fallback);
+      }
+      return wrap;
+    }
+
+    function renderTetrisWorkoutBoard(animationFrames, targetCode) {
+      const wrap = document.createElement('div');
+      wrap.className = 'solution-preview-wrap';
+      if (!Array.isArray(animationFrames) || !animationFrames.length) return renderStaticTargetBoard(targetCode);
+      try {
+        const frames = animationFrames;
+        const animationPane = document.createElement('div');
+        animationPane.className = 'solution-animation-pane';
+        const animationCaption = document.createElement('div');
+        animationCaption.className = 'solution-preview-caption';
+        animationCaption.textContent = 'Tetris Workout · reachable placement steps';
+        const board = buildNativeBoard(frames[0].field, frames[0]);
+        const controls = document.createElement('div');
+        controls.className = 'solution-preview-controls';
+        const previous = document.createElement('button');
+        previous.type = 'button'; previous.className = 'btn subtle'; previous.textContent = '‹';
+        previous.title = 'Previous placement'; previous.setAttribute('aria-label', 'Previous placement');
+        const playButton = document.createElement('button');
+        playButton.type = 'button'; playButton.className = 'btn subtle preview-play';
+        const next = document.createElement('button');
+        next.type = 'button'; next.className = 'btn subtle'; next.textContent = '›';
+        next.title = 'Next placement'; next.setAttribute('aria-label', 'Next placement');
+        previous.disabled = next.disabled = playButton.disabled = frames.length < 2;
+        controls.append(previous, playButton, next);
+        const meta = document.createElement('div');
+        meta.className = 'solution-preview-meta';
+        const metaLabel = document.createElement('div');
+        const progress = document.createElement('div');
+        progress.className = 'solution-step-track';
+        const progressFill = document.createElement('div');
+        progressFill.className = 'solution-step-fill';
+        progress.append(progressFill);
+        meta.append(metaLabel, progress);
+        animationPane.append(animationCaption, board, controls, meta);
+
+        const overviewPane = document.createElement('div');
+        overviewPane.className = 'solution-overview-pane';
+        const overviewCaption = document.createElement('div');
+        overviewCaption.className = 'solution-preview-caption';
+        overviewCaption.textContent = 'Target PC layout';
+        let overviewBoard;
+        try {
+          const pages = window.PCFinderFumenCodec.decoder.decode(targetCode);
+          const placements = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+          const overview = placements.length ? buildStaticPlacementOverview(placements) : {field:pages[0].field,rowCount:EDITOR_HEIGHT};
+          overviewBoard = buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11);
+        } catch (_) {
+          overviewBoard = buildNativeBoard(frames[0].field, null, 'solution-board overview', EDITOR_HEIGHT, 11);
+        }
+        overviewPane.append(overviewCaption, overviewBoard);
+        const note = document.createElement('div');
+        note.className = 'solution-preview-meta';
+        note.textContent = 'Each frame is a lockable placement found by Tetris Workout’s SRS+ reachability search. The movement sequence includes the rotation / kick path and hard drop.';
+        overviewPane.append(note);
+        wrap.append(animationPane, overviewPane);
+
+        const preview = {pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true};
+        state.solutionPreviews.push(preview);
+        previous.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index - 1); });
+        next.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index + 1); });
+        playButton.addEventListener('click', () => setSolutionPreviewPlaying(preview, !preview.playing));
+        updateSolutionPreviewFrame(preview);
+      } catch (error) {
+        const fallback = document.createElement('div');
+        fallback.className = 'solution-preview-meta';
+        fallback.textContent = `Could not render Tetris Workout steps: ${error.message || 'unknown error'}`;
         wrap.append(fallback);
       }
       return wrap;
@@ -2386,13 +2967,20 @@
         if (state.evaluationKinds.includes(kind) && ['queued','running'].includes(status)) {
           const stage = state.evaluationStatus?.currentKind || '';
           $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating Path CSV layouts from ${total.toLocaleString()} initial Unique candidates · final path count pending.` : `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} candidate layouts checked · ${orders.toLocaleString()} layout/queue checks recorded.`;
-          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Checking queue orders…<div class="small muted" style="margin-top:7px">Solution Finder is checking which incoming queues can execute each target layout. You can switch tabs or close this window without stopping it. Recent batch activity appears in Solver console output.</div></div>`;
+          const targetLayer = ['b2b','iQuad'].includes(kind);
+          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>${targetLayer ? 'Searching reachable placement orders…' : 'Checking queue orders…'}<div class="small muted" style="margin-top:7px">${targetLayer ? 'Tetris Workout is testing each target layout with SRS+ movement, rotation kicks, T-spins and all-spin detection. Verified paths will include an animation.' : 'Solution Finder is checking the candidate queues. Recent activity appears in Solver console output.'} You can switch tabs or close the results modal without stopping it.</div></div>`;
         } else if (status === 'error' || searchError) {
           $('resultSubheading').textContent = `Search error${searchError ? `: ${searchError}` : ''}`;
-          $('solutionGrid').innerHTML = '<div class="filter-empty">Solution Finder could not complete this extended search. Check the solver console for details.</div>';
+          $('solutionGrid').innerHTML = `<div class="filter-empty">${['b2b','iQuad'].includes(kind) ? 'Tetris Workout could not complete this second-layer search.' : 'Solution Finder could not complete this extended search.'} Check the Solver console for details.</div>`;
+        } else if (status === 'partial' || status === 'time budget reached' || state.evaluationStatus?.timedOut || Number(state.evaluationStatus?.incompleteLayouts || 0) > 0) {
+          $('resultSubheading').textContent = `Partial search · ${processed.toLocaleString()} / ${total.toLocaleString()} layouts checked; some layouts remain unresolved.`;
+          $('solutionGrid').innerHTML = '<div class="filter-empty">No verified match was found in the layouts fully explored. Unresolved layouts were not counted as negative results; increase the search budget or inspect the console diagnostics.</div>';
+        } else if (status === 'cancelled') {
+          $('resultSubheading').textContent = 'Search cancelled before every candidate layout was checked.';
+          $('solutionGrid').innerHTML = '<div class="filter-empty">No conclusion can be drawn for the unprocessed layouts.</div>';
         } else {
-          $('resultSubheading').textContent = status === 'complete' ? 'Search complete · no matching queue orders found.' : 'No results have been found for this search yet.';
-          $('solutionGrid').innerHTML = '<div class="filter-empty">No matching arrangements found.</div>';
+          $('resultSubheading').textContent = status === 'complete' ? 'Search complete · no reachable placement order matched this condition.' : 'No results have been found for this search yet.';
+          $('solutionGrid').innerHTML = `<div class="filter-empty">${kind === 'b2b' || kind === 'iQuad' ? 'No verified reachable placement order matched the requested condition in the fully explored target layouts.' : 'No matching target layouts found.'}</div>`;
         }
         $('loadMoreButton').classList.add('hidden');
         $('filterSummary').textContent = 'No results to filter';
@@ -2415,13 +3003,25 @@
       const specialSearch = !!state.specialParsed[state.kind];
       if (specialSearch) {
         const hasCoverCounts = data.results.some(result => result.totalQueues != null);
+        const hasTetrisWorkout = data.results.some(result => result.engine === 'tetris-workout');
         const checked = state.evaluationStatus?.checkedOrdersByKind?.[state.kind] || 0;
         const successful = data.results.reduce((sum,result) => sum + (Number(result.count) || 0), 0);
-        $('resultMetrics').innerHTML = `
-          <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">Verified ${hasCoverCounts ? 'target layouts' : 'paths'}</div></div>
-          <div class="metric"><div class="metric-value">${hasCoverCounts && data.inputSequences != null ? data.inputSequences.toLocaleString() : checked.toLocaleString()}</div><div class="metric-label">${hasCoverCounts ? 'Queue orders per layout' : 'Queue rows checked'}</div></div>
-          <div class="metric"><div class="metric-value">${successful.toLocaleString()}</div><div class="metric-label">Successful queues across shown layouts</div></div>
-          <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+        if (hasTetrisWorkout) {
+          const processed = state.evaluationStatus?.processedByKind?.[state.kind] || 0;
+          const total = state.evaluationStatus?.totalCandidates || 0;
+          const elapsed = Number(state.evaluationStatus?.elapsedMs || 0) / 1000;
+          $('resultMetrics').innerHTML = `
+            <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Verified target layouts</div></div>
+            <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Candidate layouts checked</div></div>
+            <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Reachability search states</div></div>
+            <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Second-layer time</div></div>`;
+        } else {
+          $('resultMetrics').innerHTML = `
+            <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">Verified ${hasCoverCounts ? 'target layouts' : 'paths'}</div></div>
+            <div class="metric"><div class="metric-value">${hasCoverCounts && data.inputSequences != null ? data.inputSequences.toLocaleString() : checked.toLocaleString()}</div><div class="metric-label">${hasCoverCounts ? 'Queue orders per layout' : 'Queue rows checked'}</div></div>
+            <div class="metric"><div class="metric-value">${successful.toLocaleString()}</div><div class="metric-label">Successful queues across shown layouts</div></div>
+            <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+        }
       } else {
         $('resultMetrics').innerHTML = `
           <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">${state.kind} solutions</div></div>
@@ -2437,7 +3037,11 @@
         const running = ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
         const searchError = state.evaluationStatus?.kindErrors?.[state.kind] || '';
         const coverResults = data.results.some(result => result.totalQueues != null);
-        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified ${coverResults ? 'target layouts' : 'path / queue examples'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidate layouts · ${orders.toLocaleString()} layout/queue checks` : ` · ${orders.toLocaleString()} layout/queue checks`}${searchError ? ` · some candidate layouts could not be checked: ${searchError}` : ''}`;
+        const tetrisWorkoutResults = data.results.some(result => result.engine === 'tetris-workout');
+        const partial = state.evaluationStatus?.status === 'partial' || state.evaluationStatus?.timedOut || Number(state.evaluationStatus?.incompleteLayouts || 0) > 0;
+        $('resultSubheading').textContent = tetrisWorkoutResults
+          ? `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'target layout' : 'target layouts'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} reachability states` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`
+          : `${data.results.length.toLocaleString()} verified ${coverResults ? 'target layouts' : 'path / queue examples'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidate layouts · ${orders.toLocaleString()} layout/queue checks` : ` · ${orders.toLocaleString()} layout/queue checks`}${searchError ? ` · some candidate layouts could not be checked: ${searchError}` : ''}`;
       } else {
         $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
@@ -2512,8 +3116,8 @@
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
           probability.className = 'solution-probability';
-          probability.textContent = r.percent || '—';
-          probability.title = 'Share of all checked queues covered by this solution (cov%)';
+          probability.textContent = r.engine === 'tetris-workout' ? 'Verified' : (r.percent || '—');
+          probability.title = r.engine === 'tetris-workout' ? 'Reachable placements and scoring conditions verified by Tetris Workout.' : 'Share of all checked queues covered by this solution (cov%)';
           const coverageTrack = document.createElement('div');
           coverageTrack.className = 'coverage-track';
           const coverageFill = document.createElement('div');
@@ -2522,11 +3126,11 @@
           coverageTrack.append(coverageFill);
           const sequenceCount = document.createElement('div');
           sequenceCount.className = 'solution-count';
-          sequenceCount.textContent = r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable';
-          sequenceCount.title = 'Successful queues / total queues checked (cov#)';
+          sequenceCount.textContent = r.engine === 'tetris-workout' ? `${r.animationFrames?.length || 0} placements · movement path found` : (r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable');
+          sequenceCount.title = r.engine === 'tetris-workout' ? 'Tetris Workout found a reachable placement path for every piece in this target layout.' : 'Successful queues / total queues checked (cov#)';
           stats.append(probability,coverageTrack,sequenceCount);
           top.append(name,stats);
-          article.append(top, r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href)));
+          article.append(top, r.animationFrames?.length ? renderTetrisWorkoutBoard(r.animationFrames, extractFumenCode(r.sourceCode || r.href)) : (r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href))));
           const foot = document.createElement('div');
           foot.className = 'solution-foot';
           const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
