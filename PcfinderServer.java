@@ -8,6 +8,7 @@ import javax.swing.UIManager;
 import javax.swing.filechooser.FileSystemView;
 import java.awt.Desktop;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,7 +36,7 @@ import java.util.regex.Pattern;
 
 /**
  * Small localhost bridge for the PC Finder HTML interface.
- * It uses only the Java standard library and invokes the user's Solution Finder .bat.
+ * It uses only the Java standard library and launches the configured Solution Finder JAR directly.
  */
 public class PcfinderServer {
     private static final int PORT = 8765;
@@ -384,7 +385,7 @@ public class PcfinderServer {
             args.add("--tree-depth"); args.add(String.valueOf(treeDepth));
             args.add("--log-path"); args.add(logRel);
         }
-        String commandLine = current.batch.getFileName().toString() + " " + String.join(" ", args);
+        String commandLine = "java -jar sfinder.jar " + String.join(" ", args);
         Path pidFile = outputDir.resolve("wrapper-process.pid");
         Path scriptFile = writePowerShellScript(current, args, pidFile);
         long start = System.currentTimeMillis();
@@ -431,7 +432,7 @@ public class PcfinderServer {
         result.put("cancelled", cancelled);
         result.put("mode", mode);
         result.put("console", console);
-        result.put("command", current.batch.getFileName().toString() + " " + String.join(" ", args));
+        result.put("command", "java -jar sfinder.jar " + String.join(" ", args));
         result.put("exitCode", exitCode);
         result.put("elapsedMs", elapsed);
         result.put("outputFolder", outputDir.toString());
@@ -467,19 +468,22 @@ public class PcfinderServer {
             sendJson(exchange, 400, mapOf("error", "Select at least one extended search option."));
             return;
         }
-        String html = new String(Files.readAllBytes(info.unique), StandardCharsets.UTF_8);
-        List<String> candidates = extractFumenCodes(html);
-        if (candidates.isEmpty()) {
+        // Read Fumen links incrementally. These are placement layouts, not
+        // necessarily chronological operation sequences; Cover will search
+        // queue orders against them for B2B and Quad End.
+        List<String> candidates = collectFumenCodes(info.unique);
+        int candidateCount = candidates.size();
+        if (candidateCount <= 0) {
             sendJson(exchange, 400, mapOf("error", "No Fumen solutions were found in the Unique output."));
             return;
         }
         String jobId = UUID.randomUUID().toString().replace("-", "");
-        EvaluationJob job = new EvaluationJob(jobId, runId, candidates.size(), requested);
+        EvaluationJob job = new EvaluationJob(jobId, runId, candidateCount, requested);
         evaluationJobs.put(jobId, job);
         Thread worker = new Thread(() -> runEvaluation(job, info, current, candidates), "PCFinder-Evaluation-" + jobId.substring(0, 8));
         worker.setDaemon(true);
         worker.start();
-        sendJson(exchange, 200, mapOf("jobId", jobId, "totalCandidates", candidates.size(), "kinds", new ArrayList<String>(requested)));
+        sendJson(exchange, 200, mapOf("jobId", jobId, "totalCandidates", candidateCount, "kinds", new ArrayList<String>(requested)));
     }
 
     private void handleEvaluationStatus(HttpExchange exchange) throws IOException {
@@ -512,57 +516,21 @@ public class PcfinderServer {
     private void runEvaluation(EvaluationJob job, RunInfo info, Install current, List<String> candidates) {
         try {
             synchronized (job) {
-                job.currentKind = "Enumerating chronological paths";
-                job.addLog("Starting exhaustive Path CSV pass. Unique HTML candidates=" + candidates.size() + "; using --format csv --key pattern to retain each queue's solution Fumens.");
-                for (String kind : job.kinds) job.kindStatus.put(kind, "running");
+                job.totalCandidates = candidates.size();
+                job.addLog("Loaded " + candidates.size() + " individual placement layouts from path_unique.html; the aggregate All solutions link is excluded.");
+                job.addLog("Important: path --split yes pages describe target placements; page order is not guaranteed to be chronological or reachable. B2B and Quad End will be checked with Solution Finder Cover, which searches compatible queue orders.");
             }
-            String baseName = "extended_all_paths_" + job.id.substring(0, 8);
-            String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName;
-            String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
-            Path pidFile = info.outputDir.resolve(baseName + ".pid");
-            List<String> args = new ArrayList<String>();
-            args.add("path");
-            args.add("--page"); args.add(String.valueOf(info.page));
-            args.add("--field-path"); args.add(info.fieldRel);
-            args.add("--clear-line"); args.add(String.valueOf(info.clearLines));
-            args.add("--patterns-path"); args.add(info.patternRel);
-            args.add("--hold"); args.add(info.hold);
-            args.add("--drop"); args.add(info.drop);
-            args.add("--threads"); args.add(String.valueOf(info.threads));
-            args.add("--format"); args.add("csv");
-            args.add("--key"); args.add("pattern");
-            args.add("--output-base"); args.add(outputRel);
-            args.add("--log-path"); args.add(logRel);
-            CommandResult command = runSFinderCommand(current, args, pidFile, job);
-            if (job.cancelled) {
-                synchronized (job) { job.addLog("Path CSV enumeration was cancelled."); }
-            } else if (command.exitCode != 0) {
-                throw new IOException("Solution Finder path CSV exited with code " + command.exitCode + ": " + tail(command.output, 1200));
-            } else {
-                Path csv = current.workingDir.resolve(outputRel.replace('\\', File.separatorChar) + ".csv");
-                if (!Files.isRegularFile(csv)) {
-                    try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(info.outputDir, baseName + "*.csv")) {
-                        for (Path found : stream) { csv = found; break; }
-                    }
-                }
-                if (!Files.isRegularFile(csv)) throw new IOException("Path CSV completed but no " + baseName + "*.csv file was found in " + info.outputDir);
-                String csvText = new String(Files.readAllBytes(csv), StandardCharsets.UTF_8);
-                Map<String, List<String>> paths = parsePathPatternCsv(csvText);
-                int total = paths.size();
-                synchronized (job) {
-                    job.totalCandidates = total;
-                    job.addLog("Path CSV parsed: " + total + " distinct chronological Fumen paths across " + countRows(csv) + " queue rows.");
-                    for (String kind : job.kinds) {
-                        List<Map<String, Object>> target = job.results.get(kind);
-                        for (Map.Entry<String, List<String>> entry : paths.entrySet()) {
-                            target.add(mapOf("sourceCode", entry.getKey(), "sequences", entry.getValue(), "mode", "path-csv-pattern"));
-                        }
-                        job.processedByKind.put(kind, total);
-                        job.checkedOrdersByKind.put(kind, countRows(csv));
-                        job.addLog(kind + ": published " + total + " chronological paths for browser-side replay verification.");
-                        job.kindStatus.put(kind, "complete");
-                    }
-                }
+
+            if (job.kinds.contains("b2b")) {
+                runCoverSearch(job, info, current, candidates, "b2b", "b2b");
+            }
+            if (job.cancelled) return;
+            if (job.kinds.contains("iQuad")) {
+                runCoverSearch(job, info, current, candidates, "iQuad", "tetris-end");
+            }
+            if (job.cancelled) return;
+            if (job.kinds.contains("combo")) {
+                runComboPathCsv(job, info, current, candidates.size());
             }
         } catch (Throwable error) {
             job.error = error.getMessage() == null ? error.toString() : error.getMessage();
@@ -574,31 +542,401 @@ public class PcfinderServer {
             else if (job.error != null && !job.error.isEmpty()) job.status = "error";
             else job.status = "complete";
             synchronized (job) {
-                for (String kind : job.kinds) if ("running".equals(job.kindStatus.get(kind))) job.kindStatus.put(kind, job.cancelled ? "cancelled" : (job.error.isEmpty() ? "complete" : "error"));
+                for (String kind : job.kinds) {
+                    if ("running".equals(job.kindStatus.get(kind)) || "queued".equals(job.kindStatus.get(kind))) {
+                        job.kindStatus.put(kind, job.cancelled ? "cancelled" : (job.error.isEmpty() ? "complete" : "error"));
+                    }
+                }
             }
         }
     }
 
-    private static Map<String, List<String>> parsePathPatternCsv(String csv) {
-        Map<String, List<String>> result = new LinkedHashMap<String, List<String>>();
-        if (csv == null) return result;
-        String[] lines = csv.split("\\r?\\n");
-        for (int row = 1; row < lines.length; row++) {
-            String line = lines[row].trim();
-            if (line.isEmpty()) continue;
-            String[] columns = line.split(",", 5);
-            if (columns.length < 5) continue;
-            String queue = columns[0].replace("\"", "").trim().toUpperCase();
-            if (!queue.matches("[IOTSZLJ]+")) continue;
-            java.util.regex.Matcher matcher = FUMEN_FIND_PATTERN.matcher(columns[4]);
-            while (matcher.find()) {
-                String code = matcher.group();
-                List<String> queues = result.get(code);
-                if (queues == null) { queues = new ArrayList<String>(); result.put(code, queues); }
-                if (!queues.contains(queue)) queues.add(queue);
+    private static final int COVER_BATCH_SIZE = 12;
+    // CreateProcess permits a 32,767-character Windows command line. Leave
+    // room for the Java executable, quoting, classpath/JAR path and options.
+    private static final int COVER_MAX_ARGUMENT_CHARS = 27000;
+    private static final int MAX_COVER_RESULTS_PER_KIND = 20000;
+    private static final int MAX_ANIMATION_FUMENS = 512;
+
+    /**
+     * Uses Solution Finder Cover to test queue orders for a set of placement
+     * layouts. Cover understands that split Path Fumen pages are target
+     * placements rather than a guaranteed chronological lock sequence.
+     */
+    private void runCoverSearch(EvaluationJob job, RunInfo info, Install current, List<String> candidates, String kind, String coverMode) throws Exception {
+        List<List<String>> batches = partitionCoverBatches(current, info, job, candidates, kind, coverMode);
+        synchronized (job) {
+            job.currentKind = "Cover search: " + ("b2b".equals(kind) ? "B2B" : "I-piece Tetris End");
+            job.kindStatus.put(kind, "running");
+            job.addLog(kind + ": starting Cover --mode " + coverMode + " for " + candidates.size() + " unique layouts, in " + batches.size() + " command-line-safe batches (up to " + COVER_BATCH_SIZE + " layouts each).");
+        }
+
+        boolean animationAttempted = false;
+        int offset = 0;
+        for (int batchIndex = 0; batchIndex < batches.size(); batchIndex++) {
+            if (job.cancelled) return;
+            List<String> batch = batches.get(batchIndex);
+            String baseName = "cover_" + kind + "_" + job.id.substring(0, 8) + "_" + batchIndex;
+            String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".csv";
+            String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+            Path pidFile = info.outputDir.resolve(baseName + ".pid");
+            List<String> args = buildCoverArgs(info, batch, baseName, outputRel, logRel, coverMode);
+
+            synchronized (job) {
+                job.addLog(kind + ": Cover batch " + (batchIndex + 1) + "/" + batches.size() + " · layouts " + (offset + 1) + "–" + (offset + batch.size()) + " · estimated Java argument length " + estimateJavaArgumentLength(current, args) + ".");
+            }
+            CommandResult command = runSFinderCommand(current, args, pidFile, job);
+            if (job.cancelled) return;
+            if (command.exitCode != 0) {
+                throw new IOException("Solution Finder Cover (" + coverMode + ") exited with code " + command.exitCode + ": " + tail(command.output, 1200));
+            }
+            Path csv = current.workingDir.resolve(outputRel.replace('\\', File.separatorChar));
+            if (!Files.isRegularFile(csv)) {
+                try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(info.outputDir, baseName + "*.csv")) {
+                    for (Path found : stream) { csv = found; break; }
+                }
+            }
+            if (!Files.isRegularFile(csv)) throw new IOException("Cover completed but no CSV output was found for " + baseName + ".");
+            CoverCsvParseResult parsed = parseCoverCsv(csv, batch.size());
+
+            // Reconstruct one real chronological path for the first matching
+            // layout in each filter. Cover's CSV proves a queue works, but does
+            // not itself contain the placement-by-placement replay.
+            int animationCandidateIndex = -1;
+            String animationSequence = null;
+            if (!animationAttempted) {
+                for (int i = 0; i < batch.size(); i++) {
+                    if (parsed.counts[i] > 0 && !parsed.samples.get(i).isEmpty()) {
+                        animationCandidateIndex = i;
+                        animationSequence = parsed.samples.get(i).get(0);
+                        break;
+                    }
+                }
+            }
+            List<String> animationCandidates = new ArrayList<String>();
+            if (animationCandidateIndex >= 0 && !job.cancelled) {
+                animationAttempted = true;
+                animationCandidates = reconstructChronologicalPaths(job, info, current, kind, animationSequence);
+            }
+
+            synchronized (job) {
+                job.checkedOrdersByKind.put(kind, safeAdd(job.checkedOrdersByKind.get(kind), parsed.queueRows * batch.size()));
+                job.processedByKind.put(kind, Math.min(candidates.size(), offset + batch.size()));
+                List<Map<String, Object>> target = job.results.get(kind);
+                int before = target.size();
+                for (int i = 0; i < batch.size(); i++) {
+                    if (parsed.counts[i] <= 0) continue;
+                    if (target.size() >= MAX_COVER_RESULTS_PER_KIND) break;
+                    Map<String, Object> result = mapOf(
+                        "sourceCode", batch.get(i),
+                        "sequences", parsed.samples.get(i),
+                        "sequenceCount", parsed.counts[i],
+                        "totalQueues", parsed.queueRows,
+                        "mode", "cover-" + kind,
+                        "overviewOnly", true
+                    );
+                    if (i == animationCandidateIndex) {
+                        result.put("animationCandidates", animationCandidates);
+                        result.put("animationSequence", animationSequence);
+                    }
+                    target.add(result);
+                }
+                job.addLog(kind + ": Cover parsed " + parsed.queueRows + " queue rows across " + batch.size() + " layouts; " + (target.size() - before) + " layouts matched in this batch.");
+                if (animationCandidateIndex >= 0) {
+                    job.addLog(kind + ": chronological replay recovery " + (animationCandidates.isEmpty() ? "found no Path Fumen candidates for queue " + animationSequence + "." : "produced " + animationCandidates.size() + " Path Fumen candidates for queue " + animationSequence + "; the browser will match the exact target layout and re-check the chronological condition before animating."));
+                }
+                if (target.size() >= MAX_COVER_RESULTS_PER_KIND) {
+                    String note = "Result display capped at " + MAX_COVER_RESULTS_PER_KIND + " matching layouts to keep the browser payload bounded.";
+                    job.kindErrors.put(kind, note);
+                    job.addLog(kind + ": " + note);
+                }
+            }
+            offset += batch.size();
+        }
+        synchronized (job) {
+            job.kindStatus.put(kind, "complete");
+            job.addLog(kind + ": Cover search complete; " + job.results.get(kind).size() + " matching layouts published.");
+        }
+    }
+
+    private List<List<String>> partitionCoverBatches(Install current, RunInfo info, EvaluationJob job, List<String> candidates, String kind, String coverMode) throws IOException {
+        List<List<String>> batches = new ArrayList<List<String>>();
+        List<String> batch = new ArrayList<String>();
+        for (String candidate : candidates) {
+            List<String> trial = new ArrayList<String>(batch);
+            trial.add(candidate);
+            String baseName = "cover_" + kind + "_" + job.id.substring(0, 8) + "_" + batches.size();
+            String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".csv";
+            String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+            List<String> trialArgs = buildCoverArgs(info, trial, baseName, outputRel, logRel, coverMode);
+            int estimated = estimateJavaArgumentLength(current, trialArgs);
+            if (!batch.isEmpty() && (trial.size() > COVER_BATCH_SIZE || estimated > COVER_MAX_ARGUMENT_CHARS)) {
+                batches.add(batch);
+                batch = new ArrayList<String>();
+                batch.add(candidate);
+                baseName = "cover_" + kind + "_" + job.id.substring(0, 8) + "_" + batches.size();
+                outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".csv";
+                logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+                trialArgs = buildCoverArgs(info, batch, baseName, outputRel, logRel, coverMode);
+                estimated = estimateJavaArgumentLength(current, trialArgs);
+            } else {
+                batch = trial;
+            }
+            if (estimated > COVER_MAX_ARGUMENT_CHARS) {
+                throw new IOException("A single target Fumen requires approximately " + estimated + " command-line characters, above the safe Windows Java limit. This layout is too large to pass to Solution Finder directly.");
             }
         }
-        return result;
+        if (!batch.isEmpty()) batches.add(batch);
+        return batches;
+    }
+
+    private List<String> buildCoverArgs(RunInfo info, List<String> batch, String baseName, String outputRel, String logRel, String coverMode) {
+        List<String> args = new ArrayList<String>();
+        args.add("cover");
+        args.add("--tetfu");
+        args.addAll(batch);
+        args.add("--patterns-path"); args.add(info.patternRel);
+        args.add("--hold"); args.add(info.hold);
+        args.add("--drop"); args.add("hard".equals(info.drop) ? "harddrop" : "softdrop");
+        args.add("--mode"); args.add(coverMode);
+        args.add("--output-base"); args.add(outputRel);
+        args.add("--log-path"); args.add(logRel);
+        return args;
+    }
+
+    private static int estimateJavaArgumentLength(Install current, List<String> args) {
+        long length = "java -jar \"".length() + current.workingDir.resolve("sfinder.jar").toString().length() + 2;
+        for (String arg : args) length += arg.length() + 3L;
+        return (int)Math.min(Integer.MAX_VALUE, length);
+    }
+
+    private List<String> reconstructChronologicalPaths(EvaluationJob job, RunInfo info, Install current, String kind, String queue) {
+        try {
+            if (queue == null || !queue.matches("[IOTSZLJ]+")) return new ArrayList<String>();
+            String baseName = "animation_" + kind + "_" + job.id.substring(0, 8);
+            String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName;
+            String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+            Path pidFile = info.outputDir.resolve(baseName + ".pid");
+            List<String> args = new ArrayList<String>();
+            args.add("path");
+            args.add("--page"); args.add(String.valueOf(info.page));
+            args.add("--field-path"); args.add(info.fieldRel);
+            args.add("--clear-line"); args.add(String.valueOf(info.clearLines));
+            args.add("--patterns"); args.add(queue);
+            args.add("--hold"); args.add(info.hold);
+            args.add("--drop"); args.add(info.drop);
+            args.add("--threads"); args.add(String.valueOf(info.threads));
+            args.add("--format"); args.add("link");
+            args.add("--split"); args.add("yes");
+            args.add("--max-layer"); args.add("1");
+            args.add("--output-base"); args.add(outputRel);
+            args.add("--log-path"); args.add(logRel);
+            synchronized (job) { job.addLog(kind + ": recovering one chronological replay using Cover-confirmed queue " + queue + "."); }
+            CommandResult command = runSFinderCommand(current, args, pidFile, job);
+            if (job.cancelled || command.exitCode != 0) {
+                synchronized (job) { job.addLog(kind + ": replay recovery did not complete: " + tail(command.output, 600)); }
+                return new ArrayList<String>();
+            }
+            Path unique = info.outputDir.resolve(baseName + "_unique.html");
+            if (!Files.isRegularFile(unique)) {
+                try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(info.outputDir, baseName + "*unique.html")) {
+                    for (Path found : stream) { unique = found; break; }
+                }
+            }
+            if (!Files.isRegularFile(unique)) {
+                synchronized (job) { job.addLog(kind + ": replay recovery completed but no unique HTML file was found."); }
+                return new ArrayList<String>();
+            }
+            List<String> codes = collectFumenCodes(unique, MAX_ANIMATION_FUMENS);
+            return codes;
+        } catch (Throwable error) {
+            synchronized (job) { job.addLog(kind + ": replay recovery failed: " + (error.getMessage() == null ? error.toString() : error.getMessage())); }
+            return new ArrayList<String>();
+        }
+    }
+
+    /** Combo has no native Cover mode, so retain the existing Path-CSV replay path. */
+    private void runComboPathCsv(EvaluationJob job, RunInfo info, Install current, int candidateCount) throws Exception {
+        synchronized (job) {
+            job.currentKind = "Enumerating Path CSV layouts for Combo replay";
+            job.kindStatus.put("combo", "running");
+            job.addLog("Combo: starting exhaustive Path CSV pass with --key pattern --split yes; Combo replay remains browser-verified.");
+        }
+        String baseName = "extended_combo_paths_" + job.id.substring(0, 8);
+        String outputRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".csv";
+        String logRel = "output\\PCFinder\\" + job.runId + "\\" + baseName + ".log";
+        Path pidFile = info.outputDir.resolve(baseName + ".pid");
+        List<String> args = new ArrayList<String>();
+        args.add("path");
+        args.add("--page"); args.add(String.valueOf(info.page));
+        args.add("--field-path"); args.add(info.fieldRel);
+        args.add("--clear-line"); args.add(String.valueOf(info.clearLines));
+        args.add("--patterns-path"); args.add(info.patternRel);
+        args.add("--hold"); args.add(info.hold);
+        args.add("--drop"); args.add(info.drop);
+        args.add("--threads"); args.add(String.valueOf(info.threads));
+        args.add("--format"); args.add("csv");
+        args.add("--key"); args.add("pattern");
+        args.add("--split"); args.add("yes");
+        args.add("--output-base"); args.add(outputRel);
+        args.add("--log-path"); args.add(logRel);
+        CommandResult command = runSFinderCommand(current, args, pidFile, job);
+        if (job.cancelled) return;
+        if (command.exitCode != 0) {
+            throw new IOException("Solution Finder Path CSV (Combo) exited with code " + command.exitCode + ": " + tail(command.output, 1200));
+        }
+        Path csv = current.workingDir.resolve(outputRel.replace('\\', File.separatorChar));
+        if (!Files.isRegularFile(csv)) {
+            try (java.nio.file.DirectoryStream<Path> stream = Files.newDirectoryStream(info.outputDir, baseName + "*.csv")) {
+                for (Path found : stream) { csv = found; break; }
+            }
+        }
+        if (!Files.isRegularFile(csv)) throw new IOException("Combo Path CSV completed but no output file was found.");
+        PathCsvParseResult parsed = parsePathPatternCsv(csv);
+        synchronized (job) {
+            if (parsed.malformedRows > 0) job.addLog("Combo Path CSV parser skipped " + parsed.malformedRows + " malformed/non-queue rows.");
+            if (parsed.paths.isEmpty()) throw new IOException("Combo Path CSV contained no valid Fumen paths.");
+            List<Map<String, Object>> target = job.results.get("combo");
+            int stored = 0;
+            for (Map.Entry<String, PathCsvPath> entry : parsed.paths.entrySet()) {
+                if (stored >= MAX_COVER_RESULTS_PER_KIND) break;
+                PathCsvPath path = entry.getValue();
+                target.add(mapOf("sourceCode", entry.getKey(), "sequences", path.queueSamples, "sequenceCount", path.queueCount, "mode", "path-csv-pattern"));
+                stored++;
+            }
+            job.totalCandidates = Math.max(candidateCount, parsed.paths.size());
+            job.processedByKind.put("combo", parsed.paths.size());
+            job.checkedOrdersByKind.put("combo", (int)Math.min(Integer.MAX_VALUE, parsed.queueRows));
+            job.kindStatus.put("combo", "complete");
+            job.addLog("Combo Path CSV parsed: " + parsed.paths.size() + " distinct placement layouts across " + parsed.queueRows + " queue rows; browser-side replay will check the combo condition.");
+            if (parsed.paths.size() > stored) job.kindErrors.put("combo", "Result display capped at " + MAX_COVER_RESULTS_PER_KIND + " placement layouts.");
+        }
+    }
+
+    private static int safeAdd(Integer current, long amount) {
+        long before = current == null ? 0L : current.longValue();
+        long after = before + amount;
+        return (int)Math.min(Integer.MAX_VALUE, after);
+    }
+
+    private static List<String> collectFumenCodes(Path file) throws IOException {
+        return collectFumenCodes(file, Integer.MAX_VALUE);
+    }
+
+    private static List<String> collectFumenCodes(Path file, int maxResults) throws IOException {
+        Set<String> unique = new LinkedHashSet<String>();
+        if (maxResults <= 0) return new ArrayList<String>();
+        StringBuilder pending = new StringBuilder();
+        Pattern hrefPattern = Pattern.compile("(?i)\\bhref\\s*=\\s*(['\"])(.*?)\\1");
+        try (java.io.Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            char[] buffer = new char[65536];
+            int read;
+            while ((read = reader.read(buffer)) != -1) {
+                pending.append(buffer, 0, read);
+                while (true) {
+                    int anchorStart = indexOfIgnoreCase(pending, "<a", 0);
+                    if (anchorStart < 0) {
+                        // Keep one trailing character so an <a token split
+                        // across two read buffers is not lost.
+                        if (pending.length() > 1) pending.delete(0, pending.length() - 1);
+                        break;
+                    }
+                    if (anchorStart > 0) pending.delete(0, anchorStart);
+                    int openEnd = pending.indexOf(">");
+                    if (openEnd < 0) break;
+                    int closeStart = indexOfIgnoreCase(pending, "</a>", openEnd + 1);
+                    if (closeStart < 0) break;
+
+                    String attributes = pending.substring(0, openEnd + 1);
+                    String label = pending.substring(openEnd + 1, closeStart).replaceAll("(?is)<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+                    if (!"all solutions".equalsIgnoreCase(label)) {
+                        java.util.regex.Matcher hrefMatcher = hrefPattern.matcher(attributes);
+                        if (hrefMatcher.find()) {
+                            java.util.regex.Matcher fumenMatcher = FUMEN_FIND_PATTERN.matcher(hrefMatcher.group(2));
+                            if (fumenMatcher.find()) {
+                                unique.add(fumenMatcher.group());
+                                if (unique.size() >= maxResults) return new ArrayList<String>(unique);
+                            }
+                        }
+                    }
+                    pending.delete(0, closeStart + 4);
+                }
+            }
+        }
+        return new ArrayList<String>(unique);
+    }
+
+    private static int indexOfIgnoreCase(StringBuilder value, String needle, int fromIndex) {
+        int last = value.length() - needle.length();
+        for (int i = Math.max(0, fromIndex); i <= last; i++) {
+            int j = 0;
+            while (j < needle.length() && Character.toLowerCase(value.charAt(i + j)) == Character.toLowerCase(needle.charAt(j))) j++;
+            if (j == needle.length()) return i;
+        }
+        return -1;
+    }
+
+    private static CoverCsvParseResult parseCoverCsv(Path csvFile, int candidateCount) throws IOException {
+        CoverCsvParseResult parsed = new CoverCsvParseResult(candidateCount);
+        try (BufferedReader reader = Files.newBufferedReader(csvFile, StandardCharsets.UTF_8)) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) throw new IOException("Cover CSV is empty: " + csvFile.getFileName());
+            String[] header = headerLine.replace("\uFEFF", "").split(",", -1);
+            if (header.length != candidateCount + 1 || !header[0].trim().equalsIgnoreCase("sequence")) {
+                throw new IOException("Unexpected Cover CSV header: expected sequence plus " + candidateCount + " Fumen columns, got " + header.length + " columns.");
+            }
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                String[] columns = line.split(",", -1);
+                if (columns.length < candidateCount + 1) { parsed.malformedRows++; continue; }
+                String sequence = columns[0].replace("\"", "").trim().toUpperCase();
+                if (!sequence.matches("[IOTSZLJ]+")) { parsed.malformedRows++; continue; }
+                parsed.queueRows++;
+                for (int i = 0; i < candidateCount; i++) {
+                    if ("O".equalsIgnoreCase(columns[i + 1].replace("\"", "").trim())) {
+                        parsed.counts[i]++;
+                        if (parsed.samples.get(i).size() < MAX_QUEUE_SAMPLES_PER_PATH) parsed.samples.get(i).add(sequence);
+                    }
+                }
+            }
+        }
+        return parsed;
+    }
+
+    private static final int MAX_QUEUE_SAMPLES_PER_PATH = 24;
+
+    private static PathCsvParseResult parsePathPatternCsv(Path csvFile) throws IOException {
+        PathCsvParseResult parsed = new PathCsvParseResult();
+        try (BufferedReader reader = Files.newBufferedReader(csvFile, StandardCharsets.UTF_8)) {
+            String line;
+            boolean firstLine = true;
+            while ((line = reader.readLine()) != null) {
+                if (firstLine) { firstLine = false; continue; } // CSV header
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                String[] columns = line.split(",", 5);
+                if (columns.length < 5) { parsed.malformedRows++; continue; }
+                String queue = columns[0].replace("\"", "").trim().toUpperCase();
+                if (!queue.matches("[IOTSZLJ]+")) { parsed.malformedRows++; continue; }
+                parsed.queueRows++;
+                java.util.regex.Matcher matcher = FUMEN_FIND_PATTERN.matcher(columns[4]);
+                Set<String> rowPaths = new LinkedHashSet<String>();
+                while (matcher.find()) rowPaths.add(matcher.group());
+                for (String code : rowPaths) {
+                    PathCsvPath path = parsed.paths.get(code);
+                    if (path == null) {
+                        path = new PathCsvPath();
+                        parsed.paths.put(code, path);
+                    }
+                    path.queueCount++;
+                    parsed.pathQueueAssociations++;
+                    if (path.queueSamples.size() < MAX_QUEUE_SAMPLES_PER_PATH) path.queueSamples.add(queue);
+                }
+            }
+        }
+        return parsed;
     }
 
     private CommandResult runSFinderCommand(Install current, List<String> args, Path pidFile, EvaluationJob job) throws Exception {
@@ -627,66 +965,6 @@ public class PcfinderServer {
             job.activeRun = null;
             deleteTemporaryScript(scriptFile);
         }
-    }
-
-    private static List<String> extractFumenCodes(String html) {
-        Set<String> found = new LinkedHashSet<String>();
-        java.util.regex.Matcher links = Pattern.compile("v115@[A-Za-z0-9+/?=._-]+", Pattern.CASE_INSENSITIVE).matcher(html);
-        while (links.find()) {
-            String code = links.group();
-            while (code.endsWith(")") || code.endsWith(".") || code.endsWith(",") || code.endsWith(";")) code = code.substring(0, code.length() - 1);
-            if (FUMEN_PATTERN.matcher(code).matches()) found.add(code);
-        }
-        return new ArrayList<String>(found);
-    }
-
-    private static Map<String, List<String>> parseCoverResults(String csv, List<String> candidates) {
-        Map<String, List<String>> results = new LinkedHashMap<String, List<String>>();
-        for (String candidate : candidates) results.put(candidate, new ArrayList<String>());
-        if (csv == null || csv.trim().isEmpty()) return results;
-        String[] lines = csv.split("\\r?\\n");
-        if (lines.length < 2) return results;
-        String[] header = lines[0].trim().split(",");
-        Map<Integer, String> columnCandidates = new LinkedHashMap<Integer, String>();
-        // Cover documents one output column per --tetfu argument, in input
-        // order. Prefer that positional mapping (it also handles duplicate or
-        // normalized Fumen headers); fall back to exact header matching only
-        // if a solver build changes the number of columns.
-        if (header.length == candidates.size() + 1) {
-            for (int i = 0; i < candidates.size(); i++) columnCandidates.put(i + 1, candidates.get(i));
-        } else {
-            for (int column = 1; column < header.length; column++) {
-                String headerCode = header[column].trim();
-                for (String candidate : candidates) {
-                    if (headerCode.equals(candidate) || headerCode.endsWith(candidate.replace("v115@", ""))) {
-                        columnCandidates.put(column, candidate);
-                        break;
-                    }
-                }
-            }
-        }
-        for (int lineIndex = 1; lineIndex < lines.length; lineIndex++) {
-            String line = lines[lineIndex].trim();
-            if (line.isEmpty()) continue;
-            String[] columns = line.split(",");
-            if (columns.length == 0) continue;
-            String sequence = columns[0].trim().toUpperCase();
-            if (!sequence.matches("[IOTSZLJ]+")) continue;
-            for (Map.Entry<Integer, String> entry : columnCandidates.entrySet()) {
-                int column = entry.getKey();
-                if (column < columns.length && "O".equalsIgnoreCase(columns[column].trim())) {
-                    List<String> list = results.get(entry.getValue());
-                    if (list != null && !list.contains(sequence)) list.add(sequence);
-                }
-            }
-        }
-        return results;
-    }
-
-    private static int countRows(Path csv) {
-        try { if (Files.isRegularFile(csv)) return Math.max(0, Files.readAllLines(csv, StandardCharsets.UTF_8).size() - 1); }
-        catch (Exception ignored) {}
-        return 0;
     }
 
     private static String tail(String value, int max) {
@@ -724,11 +1002,17 @@ public class PcfinderServer {
     private String buildPowerShellScript(Install current, List<String> args, Path pidFile) {
         StringBuilder b = new StringBuilder();
         b.append("Set-Location -LiteralPath ").append(psQuote(current.workingDir.toString()));
-        // Record the PowerShell PID so taskkill /T can terminate the entire
-        // batch/Java child-process tree on Java 8 as well as newer runtimes.
+        // Keep the PowerShell PID as the process-tree root so taskkill /T can
+        // still cancel Java on Windows. Calling java.exe directly avoids the
+        // 8,191-character cmd.exe limit imposed by sfinder.bat's %* forwarding.
         b.append("; Set-Content -LiteralPath ").append(psQuote(pidFile.toString())).append(" -Value $PID -Encoding ASCII");
-        b.append("; & ").append(psQuote(current.batch.toString()));
-        for (String arg : args) b.append(' ').append(psQuote(arg));
+        b.append("; $sfArgs = @(");
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) b.append(", ");
+            b.append(psQuote(args.get(i)));
+        }
+        b.append(")");
+        b.append("; & java -jar ").append(psQuote(current.workingDir.resolve("sfinder.jar").toString())).append(" @sfArgs");
         b.append("; exit $LASTEXITCODE");
         return b.toString();
     }
@@ -779,8 +1063,9 @@ public class PcfinderServer {
         if (info == null) { sendText(exchange, 404, "Unknown run", "text/plain; charset=utf-8"); return; }
         Path file = "unique".equals(kind) ? info.unique : info.minimal;
         if (!Files.isRegularFile(file)) { sendText(exchange, 404, "Output file not found", "text/plain; charset=utf-8"); return; }
-        String html = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        sendText(exchange, 200, html, "text/html; charset=utf-8");
+        // Path HTML can become very large; stream it instead of decoding the
+        // whole file into one Java String (which has a hard UTF-16 size limit).
+        sendFile(exchange, 200, file, "text/html; charset=utf-8");
     }
 
     private void handleOpenOutput(HttpExchange exchange) throws Exception {
@@ -879,6 +1164,21 @@ public class PcfinderServer {
         sendBytes(exchange, 200, data, type);
     }
 
+    private static void sendFile(HttpExchange exchange, int status, Path file, String type) throws IOException {
+        Headers headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", type);
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-Content-Type-Options", "nosniff");
+        exchange.sendResponseHeaders(status, Files.size(file));
+        try (InputStream in = Files.newInputStream(file); OutputStream out = exchange.getResponseBody()) {
+            byte[] buffer = new byte[65536];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+        } finally {
+            exchange.close();
+        }
+    }
+
     private static void sendJson(HttpExchange exchange, int status, Map<String, Object> value) throws IOException {
         sendText(exchange, status, toJson(value), "application/json; charset=utf-8");
     }
@@ -914,6 +1214,30 @@ public class PcfinderServer {
     private static class CommandResult {
         final int exitCode; final String output;
         CommandResult(int exitCode, String output) { this.exitCode = exitCode; this.output = output; }
+    }
+
+    private static class CoverCsvParseResult {
+        final long[] counts;
+        final List<List<String>> samples;
+        long queueRows;
+        long malformedRows;
+        CoverCsvParseResult(int size) {
+            counts = new long[size];
+            samples = new ArrayList<List<String>>(size);
+            for (int i = 0; i < size; i++) samples.add(new ArrayList<String>());
+        }
+    }
+
+    private static class PathCsvParseResult {
+        final Map<String, PathCsvPath> paths = new LinkedHashMap<String, PathCsvPath>();
+        long queueRows;
+        long pathQueueAssociations;
+        long malformedRows;
+    }
+
+    private static class PathCsvPath {
+        final List<String> queueSamples = new ArrayList<String>();
+        long queueCount;
     }
 
     private static class EvaluationJob {

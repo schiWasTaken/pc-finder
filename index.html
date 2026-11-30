@@ -365,7 +365,7 @@
                 <label class="checkline"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
                 <label class="checkline"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
               </div>
-              <div class="search-constraints-help">After the initial search, PC Finder reruns Solution Finder Path in CSV-by-queue mode to retrieve chronological Fumen paths beyond the reduced HTML result set. Each path is replayed in placement order; queue order is kept separately. B2B uses PC Finder’s All-Spin+ approximation because Solution Finder’s native B2B mode uses its own Tetris/T-Spin rules.</div>
+              <div class="search-constraints-help">B2B and Quad End use Solution Finder Cover to test alternative incoming queue orders against each target layout; they do not assume the Fumen's page order is chronological. Combo uses the expanded Path CSV and a chronological replay check. Cover results show representative compatible queues and the exact success count. B2B follows Solution Finder's native Tetris/T-Spin B2B rules, not TETR.IO All-Spin+.</div>
             </div>
             <div class="piece-slot"><label for="threads">Threads</label><input class="field" id="threads" type="number" min="1" max="64" value="8"></div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
@@ -406,7 +406,7 @@
                   <summary><span>Filter</span><span class="filter-count" id="filterCount">0</span></summary>
                   <div class="filter-menu-panel" id="filterMenuPanel">
                     <label class="checkline"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
-                    <div class="filter-note">This filter checks the piece set after search. B2B, combo, and final I-piece quad are evaluated as separate searches because their validity depends on placement order.</div>
+                    <div class="filter-note">This filter checks the piece set after search. B2B and Quad End search alternative queue orders against each target layout; Combo uses a separate Path replay check.</div>
                   </div>
                 </details>
                 <span class="filter-summary" id="filterSummary">All solutions</span>
@@ -473,6 +473,7 @@
       evaluationStatus: null,
       evaluationSeen: new Set(),
       evaluationAttempted: new Set(),
+      evaluationDiagnosticSeen: new Set(),
       visibleLimit: 12,
       busy: false,
       hasResults: false,
@@ -1420,6 +1421,7 @@
       state.evaluationStatus = null;
       state.evaluationSeen = new Set();
       state.evaluationAttempted = new Set();
+      state.evaluationDiagnosticSeen = new Set();
       updateTabs();
       setBusy(true, mode);
       state.activeRequestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -1530,7 +1532,7 @@
     function makeSpecialParsed(kind, results) {
       const title = kind === 'b2b' ? 'B2B-preserving placement paths' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Quad End placement paths');
       return {
-        kind, total:results.length, results, inputSequences:null, allHref:'', headerText:`${results.length} verified path / queue combinations`,
+        kind, total:results.length, results, inputSequences:results.find(result => result.totalQueues != null)?.totalQueues ?? null, allHref:'', headerText:`${results.length} verified target layouts`,
         sections:results.length ? [{ key:'verified', title, results }] : []
       };
     }
@@ -1540,20 +1542,86 @@
       return data?.results?.find(item => extractFumenCode(item.href) === code) || null;
     }
 
-    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue') {
+    // Create an order-independent identity for a target layout. Fumen pages
+    // record the board after each placement; map their mino cells back to a
+    // stable row coordinate system while tracking line clears. This lets us
+    // match a Cover target to a chronological Path replay of the same layout.
+    function staticPlacementSignature(code) {
+      if (!editorCodecReady || !code) return '';
+      try {
+        const pages = window.PCFinderFumenCodec.decoder.decode(code);
+        const placements = pages.filter(page => page && page.operation && page.flags?.lock !== false);
+        if (!placements.length) return '';
+        let rowOrigins = Array.from({length:EDITOR_HEIGHT}, (_,y) => y);
+        let nextOrigin = EDITOR_HEIGHT;
+        const signature = [];
+        for (const page of placements) {
+          if (page.flags?.mirror || page.flags?.rise) return '';
+          const applied = applyFumenOperation(page.field, page);
+          const staticCells = applied.positions.map(pos => {
+            const staticY = rowOrigins[pos.y];
+            if (staticY == null) throw new Error('Placement row could not be mapped to the target layout.');
+            return `${pos.x},${staticY}`;
+          }).sort();
+          signature.push(`${page.operation.type}:${staticCells.join(';')}`);
+          const cleared = new Set(applied.clearedRows);
+          rowOrigins = rowOrigins.filter((_,y) => !cleared.has(y));
+          while (rowOrigins.length < EDITOR_HEIGHT) rowOrigins.push(nextOrigin++);
+        }
+        return signature.sort().join('|');
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function passesNativeB2BReplay(analysis) {
+      if (!analysis?.ok || !analysis.perfectClear) return false;
+      for (const step of analysis.steps) {
+        if (step.lines <= 0) continue;
+        const tetris = step.lines === 4;
+        // Fumen stores the final operation, not the exact last rotation input.
+        // Require a T piece, a possible SRS rotation entry, three T-spin
+        // corners, and a grounded/immobile lock before showing B2B steps.
+        const tSpin = step.type === 'T' && step.rotationEntry && step.tSpinCorners && step.immobile;
+        if (!tetris && !tSpin) return false;
+      }
+      return true;
+    }
+
+    function findMatchingChronologicalFumen(kind, targetCode, candidates) {
+      if (!editorCodecReady || !Array.isArray(candidates) || !candidates.length) return '';
+      const targetSignature = staticPlacementSignature(targetCode);
+      if (!targetSignature) return '';
+      for (const candidate of candidates) {
+        const code = extractFumenCode(candidate);
+        if (!code || staticPlacementSignature(code) !== targetSignature) continue;
+        const analysis = analyzeSolutionFumen(code);
+        if (!analysis.ok || !analysis.perfectClear) continue;
+        if (kind === 'iQuad' && !analysis.endsIQuad) continue;
+        if (kind === 'b2b' && !passesNativeB2BReplay(analysis)) continue;
+        return code;
+      }
+      return '';
+    }
+
+    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null) {
       const key = `${kind}|${sourceCode}|${sequence}`;
       if (state.evaluationSeen.has(key)) return false;
       state.evaluationSeen.add(key);
       const original = findOriginalUniqueResult(sourceCode) || {};
       const code = reorderedCode || sourceCode;
+      const hasCoverCount = Number.isFinite(Number(queueCount)) && Number.isFinite(Number(totalQueues)) && Number(totalQueues) > 0;
+      const probability = hasCoverCount ? (Number(queueCount) / Number(totalQueues)) * 100 : (Number.isFinite(original.probability) ? original.probability : -1);
       const row = {
         href:code,
         sourceCode,
         sequence,
         description:sequence ? `${sequenceLabel}: ${sequence}` : verification,
-        percent:original.percent || '',
-        probability:Number.isFinite(original.probability) ? original.probability : -1,
-        count:original.count || '',
+        sequenceLabel,
+        percent:hasCoverCount ? `${probability.toFixed(2)}%` : (original.percent || ''),
+        probability,
+        count:hasCoverCount ? Number(queueCount) : (original.count || ''),
+        totalQueues:hasCoverCount ? Number(totalQueues) : null,
         verification:verification || '',
         overviewOnly:!!overviewOnly
       };
@@ -1579,27 +1647,56 @@
         for (const candidate of (results[kind] || [])) {
           const sourceCode = candidate.sourceCode;
           const sequences = candidate.sequences || [];
-          // Path CSV key=pattern associates each queue with Fumen layouts. The Fumen
-          // operation pages encode the chronological placement path; keep the
-          // incoming queue string separate and never reorder pages by queue.
+
+          // Cover has already tested the queue orders against this target layout.
+          // Its Fumen pages are a placement arrangement, not a lock-order replay.
+          // Do not feed these results through analyzeSolutionFumen: doing so would
+          // reintroduce the exact false negative this search is meant to avoid.
+          if (String(candidate.mode || '').startsWith('cover-')) {
+            const queueCount = Number(candidate.sequenceCount || 0);
+            const totalQueues = Number(candidate.totalQueues || 0);
+            const verification = kind === 'b2b'
+              ? `Solution Finder Cover verified native B2B (Tetris/T-Spin chain) · ${queueCount.toLocaleString()} compatible queues`
+              : `Solution Finder Cover verified a final four-line clear · ${queueCount.toLocaleString()} compatible queues`;
+            const examples = sequences.slice(0, 4);
+            const queueExamples = examples.join(' · ');
+            const resultKey = `${kind}|${sourceCode}|${queueExamples}`;
+            if (queueExamples && !state.evaluationSeen.has(resultKey)) {
+              const animationCode = findMatchingChronologicalFumen(kind, sourceCode, candidate.animationCandidates || []);
+              const animatedVerification = animationCode
+                ? `${verification} · chronological setup replay reconstructed from ${candidate.animationSequence || examples[0]}`
+                : verification;
+              if (candidate.animationCandidates?.length && !animationCode) {
+                $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Cover animation] ${kindLabel(kind)}: Path returned ${candidate.animationCandidates.length} candidates for ${candidate.animationSequence || examples[0]}, but none matched and passed chronological ${kindLabel(kind)} validation for target ${sourceCode}; retaining the verified static layout.`;
+              }
+              appendSpecialResult(kind, sourceCode, queueExamples, animationCode || sourceCode, animatedVerification, !animationCode, 'Queue examples', queueCount, totalQueues);
+            }
+            continue;
+          }
+
+          // Combo does not have a native Cover mode, so its Path CSV candidates
+          // still use the wrapper's chronological Fumen replay check.
           const analysis = analyzeSolutionFumen(sourceCode);
+          const diagnosticKey = `${kind}|${sourceCode}`;
+          if (!state.evaluationDiagnosticSeen.has(diagnosticKey)) {
+            state.evaluationDiagnosticSeen.add(diagnosticKey);
+            const finalStep = analysis.ok ? analysis.steps[analysis.steps.length-1] : null;
+            const diag = !analysis.ok
+              ? `${kindLabel(kind)} replay rejected ${sourceCode}: ${analysis.reason}`
+              : `${kindLabel(kind)} replay ${sourceCode}: ${analysis.steps.length} placements [${analysis.steps.map(step => `${step.type}:${step.lines}`).join(' ')}], PC=${analysis.perfectClear}, final=${finalStep.type}/${finalStep.lines} lines, QuadEnd=${analysis.endsIQuad}`;
+            $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Replay diagnostic] ${diag}`;
+          }
           for (let orderIndex=0; orderIndex<sequences.length; orderIndex++) {
             if (orderIndex > 0 && orderIndex % 48 === 0) await new Promise(resolve => window.setTimeout(resolve, 0));
             const sequence = sequences[orderIndex];
             const key = `${kind}|${sourceCode}|${sequence}`;
             if (state.evaluationAttempted.has(key)) continue;
             state.evaluationAttempted.add(key);
-
-            if (!analysis.ok || !analysis.perfectClear) continue;
-            if (kind === 'b2b' && !analysis.b2bPreserving) continue;
-            if (kind === 'combo' && !analysis.comboPreserving) continue;
-            if (kind === 'iQuad' && !analysis.endsIQuad) continue;
-
-            const verification = kind === 'b2b'
-              ? 'Chronological Path CSV result · B2B replay checked by PC Finder'
-              : kind === 'combo'
-                ? 'Chronological Path CSV result · combo replay verified'
-                : 'Chronological Path CSV result · final I-piece quad replay checked';
+            if (!analysis.ok || !analysis.perfectClear || (kind === 'combo' && !analysis.comboPreserving)) continue;
+            const queueCount = Number(candidate.sequenceCount || sequences.length);
+            const verification = queueCount > 1
+              ? `Chronological Path CSV replay verified · ${queueCount.toLocaleString()} queues support this path`
+              : 'Chronological Path CSV replay verified';
             appendSpecialResult(kind, sourceCode, sequence, sourceCode, verification, false);
           }
         }
@@ -1616,23 +1713,11 @@
       state.evaluationStatus = { status:'running', totalCandidates:0, processedByKind:{}, kindStatus:{}, results:{} };
       state.evaluationSeen = new Set();
       state.evaluationAttempted = new Set();
+      state.evaluationDiagnosticSeen = new Set();
       state.specialParsed = { b2b:null, combo:null, iQuad:null };
-      // Seed each extended tab immediately with the already-known, locally
-      // replay-verified paths. The asynchronous Cover pass then adds queue
-      // reachability/constraint diagnostics without leaving the tab blank.
-      const baseline = state.parsed.unique?.results || [];
-      for (const kind of kinds) {
-        for (const item of baseline) {
-          const code = extractFumenCode(item.href);
-          const analysis = analyzeSolutionFumen(code);
-          if (!analysis.ok || !analysis.perfectClear) continue;
-          if (kind === 'b2b' && !analysis.b2bPreserving) continue;
-          if (kind === 'combo' && !analysis.comboPreserving) continue;
-          if (kind === 'iQuad' && !analysis.endsIQuad) continue;
-          const sequence = analysis.steps.map(step => step.type).join('');
-          appendSpecialResult(kind, code, sequence, code, 'Existing Unique result · local Fumen replay passed', false, 'Placement');
-        }
-      }
+      // Do not seed these tabs by replaying the Fumen's source page order.
+      // B2B and Quad End require alternative queue-order checks by Cover;
+      // Combo is populated only after its dedicated Path-CSV replay pass.
       updateTabs();
       updateViewResultsButton();
       const started = await api('/api/evaluate', {
@@ -1791,7 +1876,7 @@
           ? 'Minimal is not exhaustive. Duplicate-piece filtering switches to Unique.'
           : 'Reduced set of solutions; not guaranteed to be exhaustive.';
       }
-      if (uniqueButton) uniqueButton.title = 'Wider candidate set. The extended Path CSV pass retrieves queue-grouped placement Fumens beyond the reduced HTML result set.';
+      if (uniqueButton) uniqueButton.title = 'Wider candidate set. Extended checks test alternative queue orders against these target layouts.';
       const labels = { b2b:'B2B', combo:'Combo', iQuad:'Quad End' };
       for (const button of buttons) {
         const kind = button.dataset.kind;
@@ -1806,7 +1891,7 @@
           button.classList.toggle('searching', searching);
           button.disabled = !requested;
           button.innerHTML = `${labels[kind]}${searching ? '<span class="tab-spinner" aria-hidden="true"></span>' : ''}${requested && total && !enumerating ? `<span class="tab-progress">${processed}/${total}</span>` : ''}`;
-          button.title = searching ? (enumerating ? `${labels[kind]}: enumerating full chronological Path CSV results.` : `${labels[kind]} check is running: ${processed} of ${total} placement paths processed.`) : `${labels[kind]} verified path results.`;
+          button.title = searching ? (enumerating ? `${labels[kind]}: enumerating Path CSV candidates for Combo replay.` : `${labels[kind]} check is running: ${processed} of ${total} candidate layouts checked.`) : `${labels[kind]} verified queue-order results.`;
         }
         button.classList.toggle('active', button.dataset.kind === state.kind);
       }
@@ -1857,7 +1942,14 @@
         }
       }
       const stepLabel = page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state');
-      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}`;
+      let lineLabel = '';
+      if (page.operation) {
+        try {
+          const applied = applyFumenOperation(field, page);
+          if (applied.lines > 0) lineLabel = ` · ${applied.lines}-line clear`;
+        } catch (_) {}
+      }
+      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}`;
       preview.progressFill.style.width = `${((preview.index + 1) / preview.pages.length) * 100}%`;
       if (preview.playButton) {
         preview.playButton.textContent = preview.playing ? 'Ⅱ' : '▶';
@@ -1957,7 +2049,7 @@
         pane.append(caption, buildNativeBoard(overview.field, null, 'solution-board overview', overview.rowCount, 11));
         const note = document.createElement('div');
         note.className = 'solution-preview-meta';
-        note.textContent = 'The placement animation shows the actual lock order. The queue below shows incoming pieces; hold may defer a piece until later.';
+        note.textContent = 'This is the target placement layout, not a reconstructed lock-order animation. Solution Finder Cover verified the queue shown below; hold may defer a piece until later.';
         pane.append(note);
         wrap.append(pane);
       } catch (error) {
@@ -2248,14 +2340,25 @@
     function resultPassesFilters(result, filters) {
       if (!filters.length) return true;
       const code = extractFumenCode(result.href);
+      // Duplicate-piece filtering depends only on the multiset of placement
+      // operations. It must not require the target Fumen pages to replay in
+      // their stored order (especially for Cover-verified target layouts).
+      if (filters.every(filter => filter === 'noDuplicates')) {
+        try {
+          if (!editorCodecReady || !window.PCFinderFumenCodec?.decoder) throw new Error('Fumen codec unavailable');
+          const pages = window.PCFinderFumenCodec.decoder.decode(code);
+          const types = pages.filter(page => page && page.operation && page.flags?.lock !== false).map(page => page.operation.type);
+          const noDuplicatePieceTypes = new Set(types).size === types.length;
+          result.filterAnalysis = { ok:true, noDuplicatePieceTypes };
+          return noDuplicatePieceTypes;
+        } catch (error) {
+          result.filterAnalysis = { ok:false, reason:error.message || 'Could not inspect Fumen pieces.' };
+          return false;
+        }
+      }
       const analysis = analyzeSolutionFumen(code);
       result.filterAnalysis = analysis;
-      if (!analysis.ok) {
-        // If B2B is the only requested property, retain an unreadable Fumen
-        // as an explicitly counted unknown rather than silently false-negative
-        // filtering a potentially valid path. Other filters still require replay.
-        return filters.length === 1 && filters[0] === 'b2b';
-      }
+      if (!analysis.ok) return false;
       return filters.every(filter => {
         if (filter === 'b2b') return analysis.b2bPreserving;
         if (filter === 'combo') return analysis.comboPreserving;
@@ -2282,8 +2385,8 @@
         const searchError = state.evaluationStatus?.kindErrors?.[kind] || state.evaluationStatus?.error || '';
         if (state.evaluationKinds.includes(kind) && ['queued','running'].includes(status)) {
           const stage = state.evaluationStatus?.currentKind || '';
-          $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating full chronological Path results from ${total.toLocaleString()} initial Unique candidates · final path count pending.` : `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} candidate placement paths processed · ${orders.toLocaleString()} queue rows recorded.`;
-          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Checking queue orders…<div class="small muted" style="margin-top:7px">Solution Finder is checking which incoming queues can execute each chronological placement path. You can switch tabs or close this window without stopping it. Recent batch activity appears in Solver console output.</div></div>`;
+          $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating Path CSV layouts from ${total.toLocaleString()} initial Unique candidates · final path count pending.` : `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} candidate layouts checked · ${orders.toLocaleString()} layout/queue checks recorded.`;
+          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Checking queue orders…<div class="small muted" style="margin-top:7px">Solution Finder is checking which incoming queues can execute each target layout. You can switch tabs or close this window without stopping it. Recent batch activity appears in Solver console output.</div></div>`;
         } else if (status === 'error' || searchError) {
           $('resultSubheading').textContent = `Search error${searchError ? `: ${searchError}` : ''}`;
           $('solutionGrid').innerHTML = '<div class="filter-empty">Solution Finder could not complete this extended search. Check the solver console for details.</div>';
@@ -2301,7 +2404,7 @@
         const stage = state.evaluationStatus?.currentKind || '';
         const total = state.evaluationStatus?.totalCandidates || 0;
         $('resultMetrics').innerHTML = '';
-        $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating all chronological Path results from ${total.toLocaleString()} initial Unique candidates. The final path count will appear when Solution Finder finishes.` : 'Replaying newly enumerated placement paths…';
+        $('resultSubheading').textContent = stage.includes('Enumerating') ? `Enumerating Path CSV layouts from ${total.toLocaleString()} initial Unique candidates. The final path count will appear when Solution Finder finishes.` : 'Checking alternative queue orders against candidate layouts…';
         $('solutionGrid').innerHTML = '<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Extended path search is active<div class="small muted" style="margin-top:7px">Live Solution Finder output and batch diagnostics are available under Solver console output. You can abort this pass without cancelling the original search results.</div></div>';
         $('loadMoreButton').classList.add('hidden');
         return;
@@ -2309,19 +2412,32 @@
       const noClear = data.sections.find(group => group.key === 'no-clear');
       const withClear = data.sections.find(group => group.key === 'with-clear');
       const topProbability = data.results.reduce((max,r)=>Math.max(max,r.probability ?? -1),-1);
-      $('resultMetrics').innerHTML = `
-        <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">${state.kind} solutions</div></div>
-        <div class="metric"><div class="metric-value">${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'}</div><div class="metric-label">Queues checked</div></div>
-        <div class="metric"><div class="metric-value">${(noClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">Without line clears</div></div>
-        <div class="metric"><div class="metric-value">${(withClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">With line clears</div></div>
-        <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+      const specialSearch = !!state.specialParsed[state.kind];
+      if (specialSearch) {
+        const hasCoverCounts = data.results.some(result => result.totalQueues != null);
+        const checked = state.evaluationStatus?.checkedOrdersByKind?.[state.kind] || 0;
+        const successful = data.results.reduce((sum,result) => sum + (Number(result.count) || 0), 0);
+        $('resultMetrics').innerHTML = `
+          <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">Verified ${hasCoverCounts ? 'target layouts' : 'paths'}</div></div>
+          <div class="metric"><div class="metric-value">${hasCoverCounts && data.inputSequences != null ? data.inputSequences.toLocaleString() : checked.toLocaleString()}</div><div class="metric-label">${hasCoverCounts ? 'Queue orders per layout' : 'Queue rows checked'}</div></div>
+          <div class="metric"><div class="metric-value">${successful.toLocaleString()}</div><div class="metric-label">Successful queues across shown layouts</div></div>
+          <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+      } else {
+        $('resultMetrics').innerHTML = `
+          <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">${state.kind} solutions</div></div>
+          <div class="metric"><div class="metric-value">${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'}</div><div class="metric-label">Queues checked</div></div>
+          <div class="metric"><div class="metric-value">${(noClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">Without line clears</div></div>
+          <div class="metric"><div class="metric-value">${(withClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">With line clears</div></div>
+          <div class="metric"><div class="metric-value">${topProbability >= 0 ? `${topProbability.toFixed(1)}%` : '—'}</div><div class="metric-label">Highest queue coverage</div></div>`;
+      }
       if (state.specialParsed[state.kind]) {
         const processed = state.evaluationStatus?.processedByKind?.[state.kind] || 0;
         const total = state.evaluationStatus?.totalCandidates || 0;
         const orders = state.evaluationStatus?.checkedOrdersByKind?.[state.kind] || 0;
         const running = ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
         const searchError = state.evaluationStatus?.kindErrors?.[state.kind] || '';
-        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified path / queue combinations${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} placement paths · ${orders.toLocaleString()} queue rows` : ` · ${orders.toLocaleString()} queue rows`}${searchError ? ` · some placement paths could not be checked: ${searchError}` : ''}`;
+        const coverResults = data.results.some(result => result.totalQueues != null);
+        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified ${coverResults ? 'target layouts' : 'path / queue examples'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidate layouts · ${orders.toLocaleString()} layout/queue checks` : ` · ${orders.toLocaleString()} layout/queue checks`}${searchError ? ` · some candidate layouts could not be checked: ${searchError}` : ''}`;
       } else {
         $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
@@ -2406,7 +2522,7 @@
           coverageTrack.append(coverageFill);
           const sequenceCount = document.createElement('div');
           sequenceCount.className = 'solution-count';
-          sequenceCount.textContent = r.count ? `${Number(r.count).toLocaleString()} / ${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'} queues` : 'Coverage count unavailable';
+          sequenceCount.textContent = r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable';
           sequenceCount.title = 'Successful queues / total queues checked (cov#)';
           stats.append(probability,coverageTrack,sequenceCount);
           top.append(name,stats);
@@ -2417,7 +2533,7 @@
           if (r.sequence) {
             const order = document.createElement('span');
             order.className = 'solution-count';
-            order.textContent = `Queue: ${r.sequence}${r.verification ? ` · ${r.verification}` : ''}`;
+            order.textContent = `${r.sequenceLabel || 'Queue'}: ${r.sequence}${r.verification ? ` · ${r.verification}` : ''}`;
             foot.append(rank,order);
           } else foot.append(rank);
           const link = document.createElement('a'); link.href = fumenViewerUrl(r.href); link.target = '_blank'; link.rel = 'noopener'; link.textContent = r.overviewOnly ? 'Open original path' : 'Open Fumen';
