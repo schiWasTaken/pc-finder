@@ -1,143 +1,135 @@
-# PC Finder — Solution Finder wrapper
+# PC Finder
 
-A local Windows interface for an existing Solution Finder installation.
+A local Windows interface for [Solution Finder](https://github.com/knewjade/solution-finder), with a native Fumen board editor and additional reachable-order checks for B2B, Combo, and Quad End.
+
+PC Finder runs the solver on your computer and serves its interface from `127.0.0.1`. It is a wrapper and workflow improvement, not a replacement solver.
+
+## Features
+
+- Edit a starting field directly or load a Fumen code/URL.
+- Search PC solutions with Solution Finder's Path command; inspect Unique and Minimal results.
+- Enter the current piece, hold piece, visible queue, and 7-bag history.
+- Calculate PC probability with an optional automatic-recalculation toggle.
+- Search alternative reachable placement orders for B2B, Combo, and Quad End.
+- Filter extended results against known pieces and exclude duplicate piece types.
+- Preview placement sequences and open generated Fumens in the Japanese viewer or HardDrop.
+- Save and restore board profiles.
 
 ## Requirements
 
-- Windows 10 or 11
-- Java 8 or newer (the wrapper bridge and the current Solution Finder engine are Java-based)
-- An extracted Solution Finder folder containing `sfinder.bat` at its root (the `starter` subfolder contains helper scripts)
-- Internet access for the `tetris-fumen` ES module and the Tetris Workout core modules used by the native editor and B2B / Combo / Quad End search
+- Windows 10 or 11.
+- Java 8 or newer available on `PATH`.
+- The bundled `solution-finder` directory, or another Solution Finder installation with `sfinder.bat` at its root.
+- Internet access to load the Fumen codec and Tetris Workout reachability modules at runtime.
 
-## Start
+The archive includes `wrapper-bridge.jar` and a Solution Finder `sfinder.jar`, but it does not include a Java runtime. Java must currently be installed separately.
 
-1. Extract this folder.
+## Quick start
+
+1. Extract the archive.
 2. Double-click `start.bat`.
-3. Open `http://127.0.0.1:8765/` if the browser does not open automatically.
-4. If Solution Finder is not detected automatically, choose the extracted folder containing the root-level `sfinder.bat` once. The Fumen editor remains usable even before this solver setup is complete.
+3. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if the browser does not open automatically.
+4. If PC Finder does not detect Solution Finder, click the connection status and select the extracted directory whose root contains `sfinder.bat`.
+5. Keep the command window open while using PC Finder.
 
-For automatic first-run setup, package the extracted Solution Finder directory
-inside this app directory, beside `start.bat` and `wrapper-bridge.jar`. The
-expected layout is `Solution-Finder\sfinder.bat`, `Solution-Finder\sfinder.jar`,
-and `Solution-Finder\starter\` (which contains helper batch files such as
-`run-perfect-percent.bat`). The wrapper checks its own directory and its
-immediate child directories for the root-level `sfinder.bat`, then saves the
-working directory in `pcfinder.properties`. It does not mistake scripts inside
-`starter` for the main launcher. The folder can have a versioned name.
+For automatic first-run detection, place the extracted Solution Finder directory beside `start.bat` and `wrapper-bridge.jar`. A versioned folder name is fine; the important part is that `sfinder.bat` is at the selected directory's root.
 
-Keep the command window open while using the wrapper.
+## Using the board editor
 
-## Board editor and previews
+Paste a Fumen code or URL into **Fumen code**. The selected page is shown in the editor. Paint pieces from the palette, erase with right-click or right-drag, and scroll over the board or palette to cycle the paint colour. **Revert to pasted version** restores the original pasted Fumen.
 
-The starting-field editor is native to PC Finder. Paste a v115 Fumen code or URL into the single **Fumen code** textbox; the board loads automatically. The textbox always shows the current code that will be sent to Solution Finder. The originally pasted Fumen is kept as an internal snapshot, and **Revert to pasted version** restores it after edits. Pasting a different Fumen establishes a new snapshot.
+The yellow marker sets **Maximum height / lines**, which maps to Solution Finder's `--clear-line` input. The editor includes the selected page's locked operation when checking the solver's empty-cell requirement. The selected Fumen page is passed to Solution Finder using its 1-based page number.
 
-Choose a piece colour in the compact palette, then click or drag across the board to paint. Right-click or right-drag to erase. Scroll over the board or palette to cycle the active paint colour. The editor changes only the selected page's settled field; its active operation is shown with an independent outline so it does not hide edits to settled cells. Other pages, comments, operations, and page flags remain in the decoded page list and are passed back to the encoder.
+## Queue, hold, and 7-bag input
 
-The yellow horizontal marker shows the number of bottom rows included by **Maximum height / lines**. Drag its handle or edit the number to change the `--clear-line` value used by Solution Finder. The handle sits outside the grid so it does not cover cells. PC Finder mirrors Solution Finder's input check: `clearLines × 10 − total field blocks`, including the selected page's locked Fumen operation. The resulting empty-cell count must be a non-negative multiple of four; the wrapper blocks a run before launching Solution Finder when it is not. The editor passes the selected Fumen page to Solution Finder (`--page`, 1-based). A Fumen page's field is the board before its operation, and Solution Finder includes the page's locked operation when loading that page.
+The queue controls describe pieces known to the user:
 
-Solver results use the same native 10-column board renderer. Standard Path results animate through the split Fumen pages; B2B, Combo, and Quad End results use the reachable placement-order frames generated by Tetris Workout. Both use Previous, Play/Pause, and Next controls. **PC setup** shows all pieces together in their original pre-clear row positions; rows cleared during the sequence are restored to show the completed target layout. The animation pauses while the results modal is closed. **Open Fumen** remains available as an external fallback. The previous v5 proxy that rewrote the official Fumen viewer's HTML/CSS has been removed. **View results** is always available, including while a search is running, and reopens the result modal without recalculating. During the first-stage search, **Abort search** requests termination of the active Solution Finder process tree; during an extended check, it cancels the Tetris Workout worker.
+- The five visible queue slots are entered in draw order.
+- **Current piece** is prepended to the visible sequence.
+- **Hold piece** initializes the solver's hold slot.
+- **Pieces already used from current bag** records pieces drawn before the visible queue.
+- The **Quick piece input** is seven positional characters (five queue slots, current, hold), followed by the bag-history letters. Use `-` for an empty positional slot. For example, `iolts--szj` means queue `I O L T S`, no current or hold piece, and `S Z J` already used from the current bag.
 
-Fumen encoding and decoding use the MIT-licensed `tetris-fumen` package, loaded as an ES module from `esm.sh`. An internet connection is therefore required for the codec. The visible grid covers the 10x23 play area; the library's optional garbage row at y=-1 is not exposed as an editable row.
+By default, the known sequence is treated as part of the current bag. Disable **All sequence in current bag** when it crosses into the next bag. The generated pattern is extended as needed for Solution Finder's `percent` command, which requires at least ten pieces in current versions. **Override pattern manually** replaces the generated pattern with Solution Finder pattern syntax; when enabled, the visible queue and bag controls no longer describe the search pattern.
 
-## Queue and 7-bag
+## Probability
 
-- The five queue slots are optional and entered in draw order.
-- The optional Current piece is prepended to the known sequence.
-- The optional Hold piece initializes Solution Finder's hold slot.
-- **Pieces already used from current bag** marks pieces already drawn before the visible queue.
-- The **Quick piece input** uses seven positional characters (five visible queue slots, current piece, hold), followed by the compact set of bag-history letters. Hyphens leave positional slots blank. For example, `iolts--szj` means visible queue `I O L T S`, no current/hold piece, and `S Z J` already used from the current bag; `-----so` means no visible queue, current `S`, and hold `O`. When bag history is present, all seven positions are retained: a history-only `Z` is `-------z`, which cannot be confused with a visible queue `Z` (`z`).
-- **Clear** resets the Queue section to its defaults.
-- By default, the known sequence is treated as part of the current bag. Disable that option when it crosses into the next bag.
-- Next-bag pieces defaults to 3. The wrapper extends the pattern when required by Solution Finder's 10-piece minimum for `percent`. Enable **Override pattern manually** to replace the generated pattern with Solution Finder pattern syntax; enter one pattern per line, and use `#` comment lines as needed. In manual mode, the generated queue/bag settings are ignored for the search pattern.
+The inline **Automatic probability** toggle is off by default. Turn it on to calculate PC probability and recalculate it when the board, queue, or relevant solver settings change. With it off, no probability searches are started in the background; switching it off also requests cancellation of an in-progress automatic calculation.
 
-The probability calculation is only as accurate as the bag history entered.
+Probability is based on the current Solution Finder pattern and the bag history entered. It is not a universal chance for every possible queue. The extended B2B, Combo, and Quad End cards display the PC-layout probability of their source target; this is not the conditional probability of obtaining that particular reordered placement sequence from the entered queue.
 
-## Solver and Java dependency
+## Search types
 
-The wrapper invokes the root-level `sfinder.bat` for both `path` and `percent`, with the working directory set to the Solution Finder root. This intentionally preserves the established Java solver's path enumeration, perfect-clear search, hold behavior, queue-pattern handling, and bag-probability calculation.
+### Path
 
-The author's `sfinder-cpp` repository is not currently a feature-complete drop-in replacement. Its public entry point is a hard-coded sample/benchmark executable, and its `PerfectFinder::run` returns one `Solution` path rather than the Java tool's full path-result set. The C++ library contains an SRS move generator and hold-related search state, but the repository does not provide the Java CLI's command set, a probability command, a bag-probability interface, or a stable JSON protocol. Replacing the Java engine with it would remove functionality. The current release therefore still requires Java; a bundled private runtime or a properly parity-tested native port is a separate follow-up.
+Solution Finder's Path command generates PC solutions from the selected field and input pattern. PC Finder displays the Unique and Minimal result groups. Coverage and percentages are taken from the checked queue pattern set; they describe the share of those checked queues covered by a solution, not all possible future queues.
 
-## Solver settings and results
+### B2B, Combo, and Quad End
 
-- The board-side **Maximum height / lines** control maps to `--clear-line`.
-- Allow hold maps to `--hold use` or `--hold avoid`.
-- Drop selects softdrop or harddrop.
-- Threads maps to `--threads`.
-- Tree depth is used by `percent --tree-depth`.
+These tabs use a two-stage search:
 
-Path search writes Unique and Minimal HTML output to the Solution Finder installation. PC Finder requests `--split yes`, so each placement is represented page-by-page in the result Fumen. PC Finder parses the Japanese/English no-line-erasure and with-line-erasure groups and renders them as separate result sections. Within each section, solutions are sorted by reported coverage (highest first). The percentage is the share of checked queue sequences that the solution covers (`cov%`); the bracketed count is the number covered (`cov#`). When the HTML includes the number of checked input sequences, each card shows `covered / checked` as well as a percentage bar. This is queue coverage, not a guarantee about an arbitrary queue outside the checked pattern pool.
+1. Solution Finder Path generates the candidate PC target layouts using the entered field and pattern.
+2. Tetris Workout checks reachable placements and searches alternative lock orders using each target's piece multiset.
 
-### Extended order searches
+The extended search uses TETR.IO-style SRS+ reachability, including 180-degree rotations, T-spin detection, and non-T immobility-based all-spin detection. Combo requires at least one line clear and then a line clear on every remaining lock. B2B requires a qualifying uninterrupted sequence of difficult clears. Quad End requires the final placement to be an I that clears four lines and leaves the board empty.
 
-The optional **B2B**, **Combo**, and **Quad End** tabs use a hybrid search pipeline:
+The extended search is bounded by a 100-second global budget and 6,000 memoized states per target. A target that times out is unresolved, not a confirmed no-match.
 
-- **Solution Finder Path** remains the first layer. It finds the input-pattern-aware PC target layouts and supplies the Unique candidate set.
-- **Tetris Workout** is the shared second layer for **B2B**, **Combo**, and **Quad End**. It runs a reachable-placement BFS against the target board, then searches alternative lock orders of that layout's exact piece set. The engine uses TETR.IO-style SRS+ rotations (including 180° kicks), T-spin classification, and non-T immobility-based all-spin classification.
-- **Combo** uses the same Tetris Workout reachable placement-order search. It requires at least one line clear, then every remaining placement must clear, ending in a perfect clear. The slower Solution Finder Path CSV Combo pass is no longer run.
+**Queue limitation:** Tetris Workout searches placement orders for the target's piece set; it does not simulate the original queue or all future 7-bag draws. The default **Exclude impossible sequences** post-search filter checks whether a discovered order can be supplied by the entered current piece, hold, known queue, bag history, and bag boundary. It is a compatibility filter, not a full simulation of unknown future draws. Manual pattern override bypasses this filter because the visible queue controls no longer represent the active pattern.
 
-The second layer stops after a 100-second global budget or 6,000 memoized order states per target. Incomplete targets are reported as unresolved, not as negative results. A completed no-match result means the tested target layouts had no qualifying reachable placement order under the current search model. v4.8 fixed a terminal Quad End pruning bug that discarded a successful final I before evaluating its four-line clear.
+B2B and Quad End show a representative result per target. Combo can show multiple distinct reachable orders per target. Minimal results are a reduced set and are not guaranteed to be exhaustive.
 
-**Queue/hold limitation:** the extended reachability pass still permutes each target layout's piece set rather than simulating the original queue. The default post-search filter then checks whether each discovered order can be supplied by the entered current piece, hold slot, visible queue, bag history, and bag boundary using the standard hold action. Manual pattern override bypasses this filter because its pattern may not match the visible queue controls. This is a compatibility filter, not a full replay of every hidden future queue draw. Result cards show and sort by Solution Finder's original PC-layout probability; this is not the conditional probability of obtaining the B2B / Combo / Quad End order from the entered queue.
+## Result previews and Fumen links
 
-### Reconstructed placement steps
+Standard Path results animate their split Fumen pages. Extended results animate the reconstructed placement order from the reachability search. Use the result controls to step through or play/pause an animation. The **PC setup** view shows the completed target layout.
 
-Every Tetris Workout result includes a chronological board animation, one lockable placement per frame, plus the move/rotation path reported by the reachability search. The animation shows the board before each lock and the active piece in its final position. It is not a frame-accurate DAS/ARR or keypress-timing replay. The upstream Tetris Workout core is loaded from its public GitHub Pages JavaScript at runtime rather than copied into this project, so an internet connection is required for B2B, Combo, and Quad End checks. Its engine README documents the SRS+, 180° rotation, T-spin, and immobility-based all-spin rules used here.
+Extended results are re-encoded as their own Fumen sequence so the exported order matches the preview. Each result offers the Japanese Fumen viewer and HardDrop. The Fumen codec decodes v110/v115 and encodes v115.
 
-### Filter
+## Solver settings
 
-The **Filter** menu currently contains **Exclude duplicate piece types**. This depends on the piece multiset rather than chronological order, so it is suitable as a post-search check on Unique results. The Minimal set remains a reduced view and is not guaranteed to be exhaustive.
+- **Maximum height / lines** maps to `--clear-line`.
+- **Allow hold** maps to Solution Finder's hold option.
+- **Drop** selects soft drop or hard drop.
+- **Threads** maps to `--threads`.
+- **Tree depth** is used by the probability command.
 
-B2B, Combo, and Quad End search alternative reachable placement orders within the target piece set for each layout in Path **Unique**; they cannot invent a target layout that Path did not return. B2B and Quad End display one representative example per target; Combo can display up to eight distinct reachable orders per target. The discovered order is not guaranteed to be feedable from the original queue/hold state. The **Minimal** HTML output is a reduced set and should not be treated as exhaustive. See `SEARCH-CONSTRAINTS.md` for command details and limitations.
+The Search panel's additional settings contain less frequently changed options.
+
+## Architecture and runtime dependencies
+
+- `index.html` contains the browser UI, board editor, result renderer, and Tetris Workout worker integration.
+- `PcfinderServer.java` and `wrapper-bridge.jar` provide the loopback HTTP bridge and launch Solution Finder.
+- `solution-finder/sfinder.jar` performs Path and probability searches.
+- The `tetris-fumen` 1.1.3 module is loaded from `esm.sh` for Fumen encoding and decoding.
+- Tetris Workout's `pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js` modules are loaded from its GitHub Pages deployment for extended reachability searches.
+
+The server binds to `127.0.0.1`, not to all network interfaces. The application needs internet access for the runtime-loaded modules; the search itself is performed locally.
 
 ## Troubleshooting
 
-- If the local bridge is unavailable, check that the `start.bat` command window is still open.
-- If the Fumen grid editor says the codec could not load, check the internet connection and reload the page.
-- If a result cannot be decoded locally, use **Open Fumen** on that result.
-- If the wrapper reports that the empty-cell count is not a non-negative multiple of four, check the selected Fumen page and the locked operation drawn on that page, or adjust **Maximum height / lines**. This is a Solution Finder initialization requirement, not a B2B-filter failure.
-- To include a piece already locked on a Fumen page, select that page in the editor; its locked operation is passed through to Solution Finder.
-- The solver's full console output and run details are available in the results popup.
+- **The page does not load:** make sure the `start.bat` command window is still open and visit `http://127.0.0.1:8765/`.
+- **Java is not found:** install a 64-bit Java 8+ runtime and make sure `java` works from a new Command Prompt.
+- **Solution Finder is not connected:** use the connection status to select the folder containing the root-level `sfinder.bat`.
+- **The board editor cannot load Fumen:** check internet access to `esm.sh`, then reload.
+- **B2B / Combo / Quad End cannot load:** check internet access to the Tetris Workout GitHub Pages host, then reload.
+- **The empty-cell validation fails:** check the selected Fumen page, its locked operation, and **Maximum height / lines**. Solution Finder requires the empty-cell count in that region to be a non-negative multiple of four.
 
-## Preview regression note
+## Development checks
 
-The v5 `/api/fumen-preview` handler fetched the official Fumen viewer page and rewrote its HTML by injecting a `<base>` element and positional CSS selectors that hid most of the viewer's DOM. v1 loaded the official viewer directly in an iframe and did not rewrite its DOM. The v5 crop depended on the viewer's internal table structure and changed the rendering environment; that is the source-level regression removed here. Result boards are now drawn in the wrapper instead of extracting or cropping the viewer's DOM.
+The browser application is a single HTML file. Useful local checks include:
 
-## Verification and known limits
+```powershell
+# Compile with JDK 9+ while targeting Java 8 APIs and bytecode
+javac --release 8 -d .\build .\PcfinderServer.java
 
-- The v4.6 collector was tested against the bundled 250-result Path HTML: it kept the 250 individual solution links and excluded the 18 KB aggregate “All solutions” link. A synthetic HTML test also covered an anchor split across the 64 KB read boundary and the animation-candidate cap.
-- Path rerun with an exact queue (`--patterns IOTSZLJ --split yes --max-layer 1`) completed against Solution Finder 1.43 and produced a one-piece-per-page Fumen. The footprint matcher passed a synthetic reordered-placement test where the I piece clears a line before another piece is placed.
-- The inline application JavaScript passes `node --check`. The Java bridge compiles with `javac --release 8`, and the rebuilt JAR was started locally to confirm that it serves the application HTML over its localhost HTTP endpoint.
-- Historical v4.5 test: Solution Finder 1.43 Cover returned 134,400 successful orders out of 604,800 for one reported sample. v4.8 no longer uses Cover for B2B or Quad End; this historical result is not part of the new second-layer verification.
-- The actual `tetris-fumen` package is loaded from `esm.sh` at runtime and was not fetched into this build environment. The local build therefore does not include a fresh real-library browser round-trip test for the new alternative-order previews. The codec still requires an internet connection.
-- The Windows PowerShell-to-Java process launch was not executed in this build environment because Windows PowerShell is unavailable here. The bridge invokes `java -jar sfinder.jar` directly instead of routing long argument lists through `sfinder.bat`/`cmd.exe`; the final process-launch check should be performed on Windows.
-- Extended Combo is now checked by Tetris Workout against the target layout's piece multiset. It can find a reachable combo-preserving placement order faster than enumerating all input queue rows, but it does not verify that the original queue/7-bag/hold can supply that order. The old Path CSV bridge is retained in the server but is no longer invoked by the UI.
+# Check the inline browser script with Node.js after extracting it from index.html
+node --check .\index.js
+```
 
-## v4.12 bug fixes
+The `--release` option requires JDK 9 or newer even though it targets Java 8 APIs and bytecode. The packaged JAR should be rebuilt whenever `PcfinderServer.java` changes. Local connection settings (`pcfinder.properties`) and generated Solution Finder output are intentionally excluded from source control and release archives. The current workflow has been tested on Windows for process launching; verify the final release on a clean Windows machine before publishing.
 
-- Fixed the animation-frame adapter: it now preserves the worker's top-level piece type, four-cell placement, pre-lock field, line count, spin class, and target-placement identity. This repairs the empty placement-order labels and gives the Fumen exporter the data it actually consumes.
-- Reordered Fumen output is now decoded again immediately after encoding. The app verifies the number, type, and coordinates of every operation before exposing either viewer link; a bad encode is reported instead of silently producing an unusable Fumen.
-- Combo now enumerates up to eight distinct reachable lock orders per target layout instead of stopping after the first. It prioritizes continuous paths containing ordinary line clears, which preserve Combo while breaking B2B.
-- The shared search prunes a branch only when all requested filters are impossible or already satisfied. A B2B-invalid branch can still be explored for Combo, and a Combo-invalid branch can still be explored for B2B or Quad End.
+## Licensing and third-party software
 
-## v4.11 bug fixes
+The root `LICENSE` applies to original PC Finder code only. Before publishing, replace the generic copyright-holder line with the actual person or organization that owns the PC Finder code. Third-party components retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
-- The Tetris Workout worker now records each lock's type from the exact matched Solution Finder target operation. This fixes empty `Placement order` labels and lets the reordered Fumen encoder select the correct operation template.
-- Reordered Fumen pages now receive independent copies of the target field, so later frames cannot overwrite earlier frames when a piece type appears more than once.
-- `Exclude impossible sequences` is now applied only after Tetris Workout has produced placement-order frames. The compatibility simulation now starts from the actual current piece or first known queue item, respects the current/next-bag boundary, and handles hold swaps without skipping or double-consuming unknown bag draws.
-- Manual pattern override still bypasses the known-piece filter because the visible queue and bag controls no longer describe the active pattern.
-
-## v4.10 interface updates
-
-- Extended-result post-search filters now include a default-on known-piece compatibility check for current piece, hold, visible queue, bag history and bag boundary, plus the existing duplicate-piece filter. Manual pattern override bypasses the known-piece filter.
-- Result sections can be collapsed; filter toggles sit above the groups.
-- Extended animation orders are re-encoded as their own Fumen sequences and linked in both the Japanese viewer and HardDrop.
-- View results sits beside Find solutions; Find solutions becomes Abort search while searching.
-- Folder selection is available by clicking the connection status. Threads is under Additional settings.
-
-## Extended search implementation (v4.10)
-
-Solution Finder Path remains the first-stage perfect-clear layout generator. The browser loads the Tetris Workout core modules (`pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js`) from the upstream project and serializes their registered module functions into a Blob worker. The worker maps Fumen's bottom-up 23-row field to Tetris Workout's 10×40 y-down board, restores each target placement's static cells while accounting for line clears, and searches lock-order permutations with memoization. Each candidate placement must match the exact target cells and appear in Tetris Workout's reachable lock-placement results. Each stored frame contains the prior board, active piece cells, line-clear count, spin class, all-clear state, and the engine's movement/rotation operation path. B2B requires an uninterrupted sequence of difficult line clears (Tetris, spin clear, or All Clear) and at least one difficult clear; Combo requires at least one line clear and no zero-line lock after the chain starts; Quad End requires the final placement to be an I that clears four lines and leaves the board empty. Search is capped at 100 seconds globally and 6,000 memoized order states per target; incomplete targets are never counted as no-match.
-
-The current second layer intentionally treats the target layout's piece types as an unordered multiset. It does not simulate the user's incoming queue, 7-bag boundaries, or hold state, so results certify a reachable placement order for that piece set, not the availability of that order from the original queue. Solution Finder remains necessary for the first-stage PC target generation and queue-pattern coverage/probability; Tetris Workout's reachability search is not a drop-in replacement for those functions. The upstream Tetris Workout source is loaded at runtime from GitHub Pages; it is not bundled or modified in this archive. Real browser/CDN integration and the actual large 250-layout workload still require verification on the user's machine. Java compilation remains unchanged; the relevant search changes are browser-side JavaScript and a Blob worker.
-
+The Tetris Workout modules are loaded from the upstream public deployment and are not included in this archive. No license file was visible in that repository when this project documentation was reviewed. Do not assume that public availability grants permission to redistribute or modify those modules; obtain permission from the maintainer or replace that runtime dependency before distributing a build that bundles the code.

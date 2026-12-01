@@ -124,7 +124,15 @@
     .editor-color[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .editor-color[data-piece="I"] { color:#65d9e9; } .editor-color[data-piece="O"] { color:#f3d56e; } .editor-color[data-piece="T"] { color:#d38bf1; } .editor-color[data-piece="S"] { color:#77d59a; } .editor-color[data-piece="Z"] { color:#ed8383; } .editor-color[data-piece="L"] { color:#f2a66e; } .editor-color[data-piece="J"] { color:#83a9f0; } .editor-color[data-piece="X"] { color:#aab5c2; }
     .editor-tools { display:flex; align-items:center; gap:6px; margin-top:10px; flex-wrap:wrap; }
-    .probability-inline { margin-top:10px; min-height:22px; color:var(--muted); font-size:12px; }
+    .probability-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; margin-top:10px; min-height:24px; }
+    .probability-auto-toggle { display:inline-flex; align-items:center; gap:8px; color:#cbd8e5; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; user-select:none; }
+    .probability-auto-toggle input { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+    .probability-switch-track { position:relative; display:inline-block; width:34px; height:19px; flex:0 0 34px; border:1px solid #43566b; border-radius:99px; background:#263545; transition:background .16s,border-color .16s; }
+    .probability-switch-track::after { content:""; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:#a0afbd; transition:transform .16s,background .16s; }
+    .probability-auto-toggle input:checked + .probability-switch-track { border-color:#48b9a7; background:#1d5b55; }
+    .probability-auto-toggle input:checked + .probability-switch-track::after { transform:translateX(15px); background:#d9fff7; }
+    .probability-auto-toggle input:focus-visible + .probability-switch-track { outline:2px solid var(--accent); outline-offset:3px; }
+    .probability-inline { flex:1 1 180px; min-width:0; min-height:20px; color:var(--muted); font-size:12px; text-align:right; }
     .probability-inline strong { color:var(--accent); font-size:14px; }
     .editor-status { margin-top:8px; min-height:16px; color:var(--muted); font-size:10px; line-height:1.4; }
     .editor-status.error { color:var(--danger); }
@@ -228,7 +236,7 @@
     .results-button-indicator { display:none; width:15px; height:15px; border:2px solid rgba(145,190,210,.25); border-top-color:#8edfd3; border-radius:50%; }
     .results-toggle.searching .results-button-indicator { display:inline-block; animation:spin .8s linear infinite; }
     .results-toggle.searching { border-color:#c99a4a; background:linear-gradient(180deg,#49351f,#2c241b); color:#ffe0a2; box-shadow:0 0 0 3px rgba(242,196,119,.12); }
-    
+
     .profile-tools { display:flex; align-items:center; justify-content:flex-end; gap:7px; min-width:0; }
     .profile-select { width:150px; max-width:42vw; padding:7px 8px; font-size:11px; }
     .profile-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
@@ -296,7 +304,14 @@
                 <div class="editor-status" id="editorStatus">Loading Fumen codec…</div>
               </div>
             </div>
-            <div class="probability-inline" id="probabilityInline" aria-live="polite"><span class="muted">PC probability will be calculated automatically.</span></div>
+            <div class="probability-bar">
+              <label class="probability-auto-toggle" for="autoProbabilityToggle">
+                <input type="checkbox" id="autoProbabilityToggle" role="switch" aria-checked="false">
+                <span class="probability-switch-track" aria-hidden="true"></span>
+                <span>Calculate probability automatically</span>
+              </label>
+              <div class="probability-inline" id="probabilityInline" aria-live="polite">Automatic calculation is off.</div>
+            </div>
           </div>
         </div>
 
@@ -907,6 +922,7 @@
     let fumenInputTimer = null;
     let probabilityTimer = null;
     let probabilityRequestToken = 0;
+    let activeProbabilityRequestId = null;
 
     function setNewFumenCode(code) {
       $('fumenCodeInput').value = code || '';
@@ -986,26 +1002,45 @@
       }
     }
 
+    function cancelProbabilityRequest() {
+      if (!activeProbabilityRequestId) return;
+      const requestId = activeProbabilityRequestId;
+      activeProbabilityRequestId = null;
+      api('/api/cancel', {
+        method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+        body:new URLSearchParams({requestId}).toString()
+      }).catch(() => {});
+    }
+
     function scheduleProbabilityUpdate() {
       if (probabilityTimer) clearTimeout(probabilityTimer);
+      probabilityTimer = null;
       const token = ++probabilityRequestToken;
       const output = $('probabilityInline');
       if (!output) return;
-      if (!state.configured) {
-        output.textContent = 'Configure Solution Finder to calculate PC probability.';
+      cancelProbabilityRequest();
+      if (!$('autoProbabilityToggle')?.checked) {
+        output.textContent = 'Automatic calculation is off.';
         return;
       }
-      output.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-3px;margin-right:7px"></span>Updating PC probability…';
+      if (!state.configured) {
+        output.textContent = 'Connect Solution Finder to calculate PC probability.';
+        return;
+      }
+      output.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-3px;margin-right:7px"></span>Calculating PC probability…';
       probabilityTimer = window.setTimeout(async () => {
+        let requestId = null;
         try {
           updatePattern();
           const pattern = state.lastPattern;
           const tetfu = normalizeFumen($('fumenCodeInput').value);
           if (!pattern || !tetfu) { output.textContent = 'Probability unavailable for the current input.'; return; }
           const page = editorPages && editorPages.length ? Math.max(1, Math.min(editorPages.length, editorPageIndex + 1)) : 1;
+          requestId = `prob-${Date.now()}-${token}`;
+          activeProbabilityRequestId = requestId;
           const payload = {
             mode:'percent', tetfu, page, pattern,
-            requestId:`prob-${Date.now()}-${token}`,
+            requestId,
             clearLines:Number($('clearLines').value),
             threads:Number($('threads').value),
             treeDepth:Number($('treeDepth').value),
@@ -1016,14 +1051,16 @@
             method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
             body:new URLSearchParams(payload).toString()
           });
+          if (activeProbabilityRequestId === requestId) activeProbabilityRequestId = null;
           if (token !== probabilityRequestToken) return;
           const match = String(result.console || '').match(/([0-9]+(?:\.[0-9]+)?)\s*%/);
           if (result.exitCode === 0 && match) {
-            output.innerHTML = `<strong>${match[1]}%</strong> PC probability <span class="muted">· updated automatically</span>`;
+            output.innerHTML = `<strong>${match[1]}%</strong> PC probability`;
           } else {
             output.textContent = result.console ? 'Probability calculation completed; see solver output for details.' : 'No probability result returned.';
           }
         } catch (error) {
+          if (requestId && activeProbabilityRequestId === requestId) activeProbabilityRequestId = null;
           if (token === probabilityRequestToken) output.textContent = `Probability unavailable: ${error.message || error}`;
         }
       }, 650);
@@ -3452,6 +3489,10 @@
         updatePattern();
         scheduleProbabilityUpdate();
       }
+    });
+    $('autoProbabilityToggle').addEventListener('change', () => {
+      $('autoProbabilityToggle').setAttribute('aria-checked', String($('autoProbabilityToggle').checked));
+      scheduleProbabilityUpdate();
     });
     $('queueQuickInput').addEventListener('input', () => { applyQuickQueueInput(); scheduleProbabilityUpdate(); });
     $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
