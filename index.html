@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PC Finder — Solution Finder</title>
+  <title>PC Finder</title>
   <style>
     :root {
       color-scheme: dark;
@@ -264,7 +264,7 @@
       <div class="brand-title">PC Finder</div>
     </div>
     <div class="top-actions">
-      <button type="button" class="connection" id="connectionButton" title="Choose Solution Finder folder"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></button>
+      <button type="button" class="connection" id="connectionButton" title="Rust backend status"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></button>
     </div>
   </header>
 
@@ -361,7 +361,7 @@
               <label class="checkline" style="margin-top:11px"><input type="checkbox" id="manualPatternToggle"><span>Override pattern manually</span></label>
               <div id="manualPatternPanel" class="hidden" style="margin-top:9px">
                 <textarea class="field" id="manualPatternInput" rows="3" spellcheck="false" placeholder="*p7&#10;I, [^I]p3"></textarea>
-                <div class="help" style="margin-top:5px">Solution Finder pattern syntax. Use one pattern per line; # starts a comment. Example: <code>*p7</code> or <code>I, [^I]p3</code>.</div>
+                <div class="help" style="margin-top:5px">Rust backend pattern syntax: piece letters, <code>[...]</code> choices, <code>[^...]</code> exclusions, <code>pN</code> permutations, <code>!</code> full permutations, and <code>*pN</code> from all seven pieces. Use one pattern per line; <code>#</code> starts a comment.</div>
               </div>
               <div id="patternError" class="notice error hidden" style="margin-top:9px"></div>
             </div>
@@ -372,7 +372,7 @@
           <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
           <div class="card-body">
             <div class="search-constraints">
-              <div class="search-constraints-title" title="Tetris Workout checks reachable placement orders inside each Solution Finder target layout. It permutes the target piece set; the post-search known-piece filter checks compatibility with your current piece, hold, queue and bag state.">Extended path checks ⓘ</div>
+              <div class="search-constraints-title" title="Tetris Workout checks reachable placement orders inside each Rust solver target layout. It permutes the target piece set; the post-search known-piece filter checks compatibility with your current piece, hold, queue and bag state.">Extended path checks ⓘ</div>
               <div class="search-constraints-options">
                 <label class="toggle-check"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
                 <label class="toggle-check"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
@@ -415,7 +415,7 @@
                   <button class="tab hidden" data-kind="iQuad">Quad End</button>
                 </div>
                 <div class="result-filterbar" id="solutionFilters">
-                  <label class="toggle-check" title="Applies to Tetris Workout placement orders. Ordinary Solution Finder results already follow the entered queue pattern. Manual pattern override bypasses this filter."><input type="checkbox" id="filterKnownPieces" checked><span>Exclude non-matching queues</span></label>
+                  <label class="toggle-check" title="Applies to Tetris Workout placement orders. Ordinary Rust Path results already follow the entered queue pattern. Manual pattern override bypasses this filter."><input type="checkbox" id="filterKnownPieces" checked><span>Exclude non-matching queues</span></label>
                   <label class="toggle-check"><input type="checkbox" id="filterNoDuplicates"><span>Exclude duplicate piece types</span></label>
                   <span class="filter-summary" id="filterSummary">All solutions</span>
                 </div>
@@ -436,11 +436,11 @@
 
   <div class="modal-backdrop hidden" id="setupModal">
     <div class="modal">
-      <div class="eyebrow">First-time setup</div>
-      <h2>Locate Solution Finder</h2>
-      <p>Select the extracted Solution Finder folder containing <code>sfinder.bat</code>. The <code>starter</code> subfolder contains helper scripts, not the main launcher.</p>
+      <div class="eyebrow">Local backend</div>
+      <h2>PC Finder Rust backend</h2>
+      <p>The solver is built into PC Finder. No external Solution Finder folder, Java installation, or PowerShell setup is required.</p>
       <div class="notice" id="setupMessage"></div>
-      <div class="modal-actions"><button class="btn subtle" id="cancelSetupButton">Close</button><button class="btn primary" id="chooseSetupFolderButton">Browse for folder</button></div>
+      <div class="modal-actions"><button class="btn subtle" id="cancelSetupButton">Close</button></div>
     </div>
   </div>
 
@@ -708,6 +708,29 @@
       updatePattern();
     }
 
+    function summarizeQueueInputs(x) {
+      // The live Queue summary must not depend on successful pattern
+      // validation. Invalid gaps/duplicates should not leave stale counts
+      // from the previous valid input state on screen.
+      const currentKnown = [...new Set([
+        ...x.history,
+        ...x.sequence.slice(0, x.boundary),
+        ...(x.hold && x.holdInCurrentBag ? [x.hold] : [])
+      ])];
+      const nextBagKnown = [...new Set(x.sequence.slice(x.boundary))];
+      const currentRemaining = PIECES.filter(piece => !currentKnown.includes(piece));
+      const currentBagPool = (x.hold ? 1 : 0) + x.boundary + currentRemaining.length;
+      const minimumSecondBagTarget = Math.max(0, 10 - currentBagPool);
+      const secondBagTarget = Math.max(x.nextTarget, nextBagKnown.length, minimumSecondBagTarget);
+      const secondBagTotal = Math.min(7, secondBagTarget);
+      const unknownNextCount = Math.max(0, secondBagTotal - nextBagKnown.length);
+      const thirdBagCount = Math.max(0, secondBagTarget - 7);
+      const currentKnownLabel = currentKnown.length ? ` (${currentKnown.join(' ')})` : '';
+      const nextKnownLabel = nextBagKnown.length ? ` (${nextBagKnown.join(' ')})` : '';
+      const priorBagHoldLabel = x.hold && !x.holdInCurrentBag ? ` | Preloaded hold: ${x.hold} (from a previous bag)` : '';
+      return `Current bag: ${currentKnown.length} known${currentKnownLabel} · ${currentRemaining.length} unknown | Second bag: ${nextBagKnown.length} known${nextKnownLabel} · ${unknownNextCount} unknown${thirdBagCount ? ` · ${thirdBagCount} from third bag` : ''}${priorBagHoldLabel}${secondBagTarget > x.nextTarget ? ' · extended to meet the 10-piece solver minimum' : ''}`;
+    }
+
     function makePattern() {
       const x = getInputs();
       const firstBlank = x.queueSlots.indexOf('');
@@ -726,7 +749,7 @@
       if (nextBagKnown.length > 7) return { error: 'The visible sequence contains more than seven pieces in the next bag.' };
 
       const currentRemaining = PIECES.filter(p => !currentKnown.includes(p));
-      // The percent command in current Solution Finder versions needs at least 10 input pieces.
+      // The generated queue pattern is extended to include enough downstream bag information for probability and path checks.
       // Extend into a third bag only when the current/next-bag information leaves a shorter pool.
       const currentBagPool = (x.hold ? 1 : 0) + x.boundary + currentRemaining.length;
       const minimumSecondBagTarget = Math.max(0, 10 - currentBagPool);
@@ -739,7 +762,7 @@
       if (unknownNextCount > nextAvailable.length) return { error: 'The requested next-bag search is larger than the remaining 7-bag piece pool.' };
 
       const parts = [];
-      // Solution Finder treats a leading mino token as the initially occupied hold slot.
+      // The Rust backend receives the preloaded hold piece separately; it is removed from the draw sequence.
       if (x.hold) parts.push(x.hold);
       const firstBagSequence = x.sequence.slice(0, x.boundary);
       if (firstBagSequence.length) parts.push(...firstBagSequence);
@@ -756,8 +779,10 @@
       if (thirdBagCount > 0) parts.push(`*p${thirdBagCount}`);
       const pattern = parts.join(', ');
       const totalPool = currentBagPool + secondBagTotal + thirdBagCount;
-      const summary = `${currentRemaining.length} unknown in current bag · ${nextBagKnown.length} known + ${unknownNextCount} unknown in second bag${thirdBagCount ? ` · ${thirdBagCount} from third bag` : ''}${secondBagTarget > x.nextTarget ? ' · extended to meet the 10-piece solver minimum' : ''}`;
-      return { pattern, summary, totalPool, currentRemaining, unknownNextCount, secondBagTotal, thirdBagCount, inputs: x };
+      // Keep valid-pattern output and the always-live Queue summary on the
+      // same data source. summarizeQueueInputs also runs while input is invalid.
+      const summary = summarizeQueueInputs(x);
+      return { pattern, summary, totalPool, currentRemaining, currentKnown, nextBagKnown, unknownNextCount, secondBagTotal, thirdBagCount, inputs: x };
     }
 
     function updatePattern() {
@@ -767,7 +792,7 @@
         $('patternSectionTitle').textContent = 'Manual pattern override';
         if (!meaningful.length) {
           $('patternPreview').textContent = 'Manual pattern required';
-          $('patternError').textContent = 'Enter at least one Solution Finder pattern. Lines beginning with # are comments.';
+          $('patternError').textContent = 'Enter at least one pattern. Lines beginning with # are comments.';
           $('patternError').classList.remove('hidden');
           $('patternMeta').textContent = 'The generated queue pattern is being ignored.';
           $('patternPieces').textContent = '';
@@ -783,12 +808,14 @@
         return;
       }
       $('patternSectionTitle').textContent = 'Generated pattern';
+      const liveQueueSummary = summarizeQueueInputs(getInputs());
+      $('patternMeta').textContent = liveQueueSummary;
       const result = makePattern();
       if (result.error) {
         $('patternPreview').textContent = 'Pattern unavailable';
         $('patternError').textContent = result.error;
         $('patternError').classList.remove('hidden');
-        $('patternMeta').textContent = 'Resolve the queue or bag-state issue before running.';
+        $('patternMeta').textContent = `${liveQueueSummary} · Resolve the queue or bag-state issue before running.`;
         $('patternPieces').textContent = '';
         state.lastPattern = '';
         setRunButtons();
@@ -862,7 +889,7 @@
       const valid = empty >= 0 && empty % 4 === 0;
       status.className = `empty-cell-status ${valid ? 'valid' : 'warning'}`;
       status.textContent = `Solver input: ${occupied} occupied · ${empty} empty cells${valid ? ' · divisible by 4' : ' · must be a non-negative multiple of 4'}`;
-      status.title = `Solution Finder checks ${lineCount} × 10 − ${occupied} total field blocks = ${empty} empty cells.`;
+      status.title = `Rust backend checks ${lineCount} × 10 − ${occupied} total field blocks = ${empty} empty cells.`;
     }
     function setEditorStatus(message, error=false) {
       const el = $('editorStatus'); if (!el) return;
@@ -923,6 +950,38 @@
     let probabilityTimer = null;
     let probabilityRequestToken = 0;
     let activeProbabilityRequestId = null;
+    let backendLogPollTimer = null;
+    let backendRuntimeLogs = [];
+    let lastSolverConsole = '';
+
+    function renderBackendConsole() {
+      const runtime = backendRuntimeLogs.join('\n');
+      const solver = lastSolverConsole ? `\n\n# Solver output\n${lastSolverConsole}` : '';
+      $('consoleOutput').textContent = runtime + solver || 'No backend log entries yet.';
+      $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+    }
+
+    async function refreshBackendLogs() {
+      try {
+        const data = await api('/api/logs');
+        backendRuntimeLogs = Array.isArray(data.logs) ? data.logs : [];
+        renderBackendConsole();
+      } catch (error) {
+        if (!backendRuntimeLogs.length) $('consoleOutput').textContent = `Could not retrieve backend logs: ${error.message || error}`;
+      }
+    }
+
+    function startBackendLogPolling() {
+      if (backendLogPollTimer) return;
+      refreshBackendLogs();
+      backendLogPollTimer = window.setInterval(refreshBackendLogs, 900);
+    }
+
+    async function stopBackendLogPolling() {
+      if (backendLogPollTimer) window.clearInterval(backendLogPollTimer);
+      backendLogPollTimer = null;
+      await refreshBackendLogs();
+    }
 
     function setNewFumenCode(code) {
       $('fumenCodeInput').value = code || '';
@@ -1024,7 +1083,7 @@
         return;
       }
       if (!state.configured) {
-        output.textContent = 'Connect Solution Finder to calculate PC probability.';
+        output.textContent = 'Start the local Rust backend to calculate PC probability.';
         return;
       }
       output.innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:-3px;margin-right:7px"></span>Calculating PC probability…';
@@ -1038,6 +1097,7 @@
           const page = editorPages && editorPages.length ? Math.max(1, Math.min(editorPages.length, editorPageIndex + 1)) : 1;
           requestId = `prob-${Date.now()}-${token}`;
           activeProbabilityRequestId = requestId;
+          startBackendLogPolling();
           const payload = {
             mode:'percent', tetfu, page, pattern,
             requestId,
@@ -1045,6 +1105,7 @@
             threads:Number($('threads').value),
             treeDepth:Number($('treeDepth').value),
             hold:$('allowHold').checked ? 'use' : 'avoid',
+            initialHold:$('manualPatternToggle').checked ? '' : $('holdPiece').value,
             drop:$('dropMode').value
           };
           const result = await api('/api/run', {
@@ -1053,15 +1114,20 @@
           });
           if (activeProbabilityRequestId === requestId) activeProbabilityRequestId = null;
           if (token !== probabilityRequestToken) return;
+          lastSolverConsole = result.console || '';
+          renderBackendConsole();
           const match = String(result.console || '').match(/([0-9]+(?:\.[0-9]+)?)\s*%/);
           if (result.exitCode === 0 && match) {
             output.innerHTML = `<strong>${match[1]}%</strong> PC probability`;
           } else {
-            output.textContent = result.console ? 'Probability calculation completed; see solver output for details.' : 'No probability result returned.';
+            const firstLine = String(result.console || '').split('\n').find(line => line.trim()) || 'No output returned.';
+            output.textContent = `Probability failed (exit ${result.exitCode}): ${firstLine}`;
           }
         } catch (error) {
           if (requestId && activeProbabilityRequestId === requestId) activeProbabilityRequestId = null;
           if (token === probabilityRequestToken) output.textContent = `Probability unavailable: ${error.message || error}`;
+        } finally {
+          if (!state.busy) await stopBackendLogPolling();
         }
       }, 650);
     }
@@ -1331,43 +1397,30 @@
         const config = await api('/api/config');
         state.configured = !!config.configured;
         if (state.configured) {
-          setConnection(true, `Solution Finder: ${config.workingDirName || 'connected'}`);
+          setConnection(true, 'Solver backend');
+          $('connectionButton').title = `Solver backend · PID ${config.processId || 'unknown'} · ${config.backendVersion || 'unknown version'}`;
           $('setupModal').classList.add('hidden');
         } else {
-          setConnection(false, 'Solution Finder folder not set');
-          // Keep the board editor usable before the solver is configured.
-          // Setup is opened only when the user requests it or starts a search.
-          $('setupMessage').textContent = 'Choose the extracted Solution Finder folder to enable searches.';
+          setConnection(false, 'Solver backend offline');
+          $('connectionButton').title = 'The local Rust backend is not responding.';
+          $('setupMessage').textContent = 'The local Rust backend did not report ready. Restart PC Finder.';
           $('setupModal').classList.add('hidden');
         }
       } catch (err) {
-        setConnection(false, 'Local bridge not responding');
-        $('setupMessage').textContent = `Cannot contact the local wrapper server: ${err.message}. Start the app with start.bat.`;
+        state.configured = false;
+        setConnection(false, 'Solver backend offline');
+        $('connectionButton').title = 'The local Rust backend is not responding.';
+        $('setupMessage').textContent = `Cannot contact the local Rust backend: ${err.message}. Start PC Finder with start.bat (Windows) or start.sh (Linux/macOS).`;
         $('setupModal').classList.add('hidden');
       } finally {
-        // Re-evaluate the search buttons after the asynchronous config lookup.
-        // An empty visible queue is valid: the solver can search unknown 7-bags.
         setRunButtons();
         if (state.configured) scheduleProbabilityUpdate();
       }
     }
 
-    async function chooseFolder() {
-      $('chooseSetupFolderButton').disabled = true;
-      $('setupMessage').textContent = 'Opening Windows folder picker…';
-      try {
-        const result = await api('/api/setup', { method: 'POST' });
-        if (!result.configured) throw new Error(result.error || 'The selected folder does not contain sfinder.bat.');
-        state.configured = true;
-        $('setupMessage').textContent = `Connected to ${result.workingDir}`;
-        $('setupModal').classList.add('hidden');
-        await refreshConfig();
-      } catch (err) {
-        $('setupMessage').textContent = err.message;
-        $('setupModal').classList.remove('hidden');
-      } finally {
-        $('chooseSetupFolderButton').disabled = false;
-      }
+    function chooseFolder() {
+      $('setupMessage').textContent = 'PC Finder includes its own Rust solver. There is no external solver folder to select.';
+      $('setupModal').classList.remove('hidden');
     }
 
     function setBusy(busy, mode='') {
@@ -1426,6 +1479,10 @@
       updatePattern();
       const pattern = state.lastPattern;
       if (!pattern) return;
+      const generatedPatternInfo = $('manualPatternToggle').checked ? null : makePattern();
+      const queueInputs = getInputs();
+      const skipQueueOrder = mode === 'path' && !!generatedPatternInfo
+        && !queueInputs.current && queueInputs.queue.length === 0 && !queueInputs.hold;
       let tetfu;
       try { tetfu = normalizeFumen($('fumenCodeInput').value); }
       catch (err) { alert(err.message); return; }
@@ -1447,7 +1504,7 @@
         }
         const emptyCells = clearLines * 10 - occupiedCells.size;
         if (emptyCells < 0 || emptyCells % 4 !== 0) {
-          alert(`Solution Finder cannot search this field: ${emptyCells} empty cells remain for ${clearLines} target lines. The value must be a non-negative multiple of 4. Adjust the selected Fumen page, board, or maximum height / lines.`);
+          alert(`PC Finder cannot search this field: ${emptyCells} empty cells remain for ${clearLines} target lines. The value must be a non-negative multiple of 4. Adjust the selected Fumen page, board, or maximum height / lines.`);
           return;
         }
       }
@@ -1472,14 +1529,21 @@
       $('resultMetrics').innerHTML = '';
       $('solutionGrid').innerHTML = '';
       hideResultArea();
-      $('consoleOutput').textContent = 'Starting Solution Finder…';
+      lastSolverConsole = '';
+      $('consoleOutput').textContent = 'Waiting for backend activity…';
       $('consoleOutput').dataset.evaluationLogCount = '0';
+      startBackendLogPolling();
       $('runDetails').textContent = `Mode: ${mode}\nFumen: ${tetfu}\nFumen page: ${pageNumber}\nClear lines: ${clearLines}\nPatterns: ${pattern}`;
       try {
         const payload = {
           mode, tetfu, page: pageNumber, pattern, requestId: state.activeRequestId,
           clearLines, threads, treeDepth,
           hold: $('allowHold').checked ? 'use' : 'avoid',
+          initialHold: $('manualPatternToggle').checked ? '' : $('holdPiece').value,
+          skipQueueOrder,
+          firstBagPieces: generatedPatternInfo?.currentRemaining?.join('') || '',
+          secondBagCount: generatedPatternInfo?.unknownNextCount || 0,
+          thirdBagCount: generatedPatternInfo?.thirdBagCount || 0,
           drop: $('dropMode').value
         };
         const result = await api('/api/run', {
@@ -1488,11 +1552,12 @@
         state.latestRunId = result.runId;
         state.latestOutputFolder = result.outputFolder;
         $('openOutputButton').disabled = !result.runId;
-        $('consoleOutput').textContent = result.console || (result.cancelled ? '(Search aborted.)' : '(No console output returned.)');
+        lastSolverConsole = result.console || (result.cancelled ? '(Search aborted.)' : '(No solver output returned.)');
+        renderBackendConsole();
         if (result.cancelled) {
           $('resultHeading').textContent = 'Search aborted';
           $('resultStatus').textContent = `Stopped by request after ${result.elapsedMs} ms`;
-          $('resultSubheading').textContent = 'The running Solution Finder process was terminated.';
+          $('resultSubheading').textContent = 'The running Rust search was cancelled.';
           $('resultMetrics').innerHTML = '';
           $('solutionGrid').replaceChildren();
           $('resultTabs').classList.add('hidden');
@@ -1554,11 +1619,13 @@
       } catch (err) {
         $('resultHeading').textContent = 'Search failed';
         $('resultStatus').textContent = err.message;
-        $('consoleOutput').textContent = err.stack || err.message;
+        lastSolverConsole = err.stack || err.message;
+        renderBackendConsole();
         $('resultSubheading').textContent = 'Check the setup and solver output above.';
         showResultArea();
         state.hasResults = true;
       } finally {
+        await stopBackendLogPolling();
         setBusy(false);
         state.activeRequestId = null;
         state.abortRequested = false;
@@ -1683,7 +1750,7 @@
       return {code, initialRows, placements, signature:staticPlacementSignature(code)};
     }
 
-    function buildTetrisWorkoutWorkerSource(moduleSources) {
+    function buildTetrisWorkoutWorkerSource(moduleSources, queueCheckerSource) {
       const modules = moduleSources.map(source => `(${source})(TW);`).join('\n');
       return `
         self.TW = { sources:[], module: function(fn) { fn(TW); } };
@@ -1696,6 +1763,7 @@
         const stackId = TW.Pieces.STACK_ID;
         const width = TW.Board.W;
         const height = TW.Board.H;
+        const queueOrderCanBuild = ${queueCheckerSource};
 
         function boardKey(board) {
           let key = '';
@@ -1750,13 +1818,14 @@
         }
         function cloneSteps(steps) { return steps.map(step => ({...step, fieldRows:step.fieldRows.map(row=>row.slice()), cells:step.cells.map(cell=>cell.slice()), path:step.path.slice()})); }
 
-        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress) {
+        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress, queueCheckConfig) {
           const board = makeBoard(layout);
           const pieces = layout.placements || [];
           const count = pieces.length;
           if (!count || count > 10) return {nodes:0, complete:true, reason:'unsupported placement count'};
           const allMask = (1 << count) - 1;
           const seen = new Set();
+          const queueOrderCache = new Map();
           const reachability = new Map();
           const found = {combo:[]};
           const comboLimit = 8;
@@ -1786,7 +1855,27 @@
             // otherwise the first B2B-friendly route can hide ordinary-clear
             // combo alternatives that arrive at the same intermediate field.
             const comboOrderKey = wantCombo ? '|' + steps.map(step => step.targetIndex).join(',') : '';
-            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey;
+            // Quad End is a terminal-order condition: two different lock
+            // orders can converge to the same empty board with the same
+            // remaining mask, while only one has an I-piece quad as its last
+            // placement. Keep those terminal states distinct.
+            const quadTerminalKey = wantQuad && remainingMask === 0
+              ? '|quad-last:' + (steps.length && steps[steps.length - 1].type === 'I' && steps[steps.length - 1].lines === 4 && steps[steps.length - 1].allClear ? 'yes' : 'no')
+              : '';
+            // Queue feasibility depends on the chronological piece-type prefix.
+            // Keep different prefixes separate or an infeasible order could
+            // suppress a later feasible order that reaches the same board.
+            const queueOrderKey = queueCheckConfig ? '|queue:' + steps.map(step => step.type).join('') : '';
+            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey + quadTerminalKey + queueOrderKey;
+            if (queueCheckConfig && steps.length) {
+              const prefix = steps.map(step => step.type).join('');
+              let feasible = queueOrderCache.get(prefix);
+              if (feasible === undefined) {
+                feasible = queueOrderCanBuild(steps.map(step => step.type), queueCheckConfig);
+                queueOrderCache.set(prefix, feasible);
+              }
+              if (!feasible) return false;
+            }
             if (seen.has(stateKey)) return false;
             seen.add(stateKey);
             nodes++;
@@ -1810,9 +1899,10 @@
             if (!b2bStillPossible && !quadStillPossible && !comboStillPossible) return false;
             if (remainingMask === 0) {
               if (!currentBoard.isEmpty()) return false;
+              if (queueCheckConfig && !queueOrderCanBuild(steps.map(step => step.type), queueCheckConfig)) return false;
               if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = cloneSteps(steps);
               const last = steps[steps.length - 1];
-              if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4 && last.allClear) found.iQuad = cloneSteps(steps);
+              if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4) found.iQuad = cloneSteps(steps);
               if (wantCombo && comboStarted && comboValid) {
                 const comboKey = steps.map(step => step.targetIndex).join(',');
                 if (!comboSeen.has(comboKey) && found.combo.length < comboLimit) {
@@ -1848,7 +1938,10 @@
                 const lines = nextBoard.clearLines();
                 const allClear = nextBoard.isEmpty();
                 const isDifficult = difficultClear(lines, placement.spin || 'none', allClear);
-                const nextB2BValid = b2bStillValid && (lines === 0 || isDifficult);
+                // Ordinary clears before the first difficult clear do not
+                // break B2B: the chain has not started yet. Once started, an
+                // ordinary line clear breaks it.
+                const nextB2BValid = b2bStillValid && (!hasDifficult || lines === 0 || isDifficult);
                 const path = result.pathTo(placement) || [];
                 const frame = frameFor(currentBoard, placement, target.type, lines, placement.spin || 'none', path, allClear, i);
                 const nextOrigins = updateOrigins(origins, fullRows);
@@ -1901,7 +1994,7 @@
             const layout = layouts[i];
             try {
               const reportActive = layoutNodes => self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes + layoutNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, activeLayout:i+1, layoutNodes});
-              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive);
+              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive, message.queueCheckConfig || null);
               totalNodes += result.nodes;
               if (result.b2b) {
                 foundCount++;
@@ -1943,7 +2036,7 @@
       const engine = await loadTetrisWorkoutEngine();
       const modules = Array.isArray(engine.sources) ? engine.sources.slice(0, 5) : [];
       if (modules.length !== 5) throw new Error(`Expected 5 Tetris Workout core modules, found ${modules.length}.`);
-      const blob = new Blob([buildTetrisWorkoutWorkerSource(modules)], {type:'text/javascript'});
+      const blob = new Blob([buildTetrisWorkoutWorkerSource(modules, queueOrderCanBuild.toString())], {type:'text/javascript'});
       const blobUrl = URL.createObjectURL(blob);
       const worker = new Worker(blobUrl);
       worker.__pcfBlobUrl = blobUrl;
@@ -1984,10 +2077,11 @@
 
     async function runTetrisWorkoutSecondLayer(runId, kinds) {
       const sourceResults = state.parsed.unique?.results || [];
-      if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from Solution Finder first.');
+      if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from the Rust Path search first.');
       // These are source target layouts, not reordered placement sequences.
-      // Known-piece compatibility is a true post-search filter and can only
-      // be evaluated after Tetris Workout has supplied animationFrames.
+      // When known queue/hold information exists, the worker applies it while
+      // exploring placement orders so an incompatible first order cannot hide
+      // a later compatible B2B / Quad End order.
       const sourceFilters = getActiveSolutionFilters().filter(filter => filter !== 'knownPieces');
       const selectedResults = sourceFilters.length ? sourceResults.filter(result => resultPassesFilters(result, sourceFilters)) : sourceResults;
       const layouts = [];
@@ -2010,6 +2104,7 @@
       const TW = await loadTetrisWorkoutEngine();
       if (state.targetSearchCancelled) return {cancelled:true, processed:0, total:layouts.length};
       const searchBudgetMs = 100000;
+      const queueCheckConfig = $('filterKnownPieces').checked ? buildQueueCheckConfig() : null;
       const worker = await createTetrisWorkoutWorker();
       state.targetWorker = worker;
       state.targetSearchRunId = runId;
@@ -2022,8 +2117,8 @@
       $('abortSearchButton').classList.remove('hidden');
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
-      $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Solution Finder Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget and at most 6,000 memoized order states per target. This pass permutes each target layout’s piece set; the default post-search filter checks known current/hold/queue/bag constraints but does not replay unknown future draws. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
+      $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Rust Path Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget. ${queueCheckConfig ? 'Known queue/hold constraints are applied during order search, not after the first result.' : 'No chronological queue constraints are present; all target-piece orders are considered.'} Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       if (TW?.Search?.search) $('consoleOutput').textContent += 'Tetris Workout Board/Pieces/Search APIs verified in the page context; worker bootstrap created from upstream core modules.\n';
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
@@ -2041,7 +2136,9 @@
           if (message.type === 'ready') {
             ready = true;
             if (state.targetSearchCancelled) worker.postMessage({type:'cancel'});
-            worker.postMessage({type:'search', layouts, kinds, budgetMs:searchBudgetMs, nodeLimit:6000});
+            const needsOrderAlternatives = kinds.includes('b2b') || kinds.includes('iQuad');
+            const nodeLimit = queueCheckConfig ? 50000 : (needsOrderAlternatives ? 30000 : 6000);
+            worker.postMessage({type:'search', layouts, kinds, budgetMs:searchBudgetMs, nodeLimit, queueCheckConfig});
             return;
           }
           if (message.type === 'progress') {
@@ -2071,7 +2168,7 @@
             const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
             const last = steps[steps.length - 1];
             const verification = message.kind === 'b2b'
-              ? `All line clears are difficult clears · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
+              ? `B2B chain preserved · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
               : message.kind === 'iQuad'
                 ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
                 : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
@@ -2136,16 +2233,19 @@
 
     function passesNativeB2BReplay(analysis) {
       if (!analysis?.ok || !analysis.perfectClear) return false;
+      let chainStarted = false;
       for (const step of analysis.steps) {
         if (step.lines <= 0) continue;
         const tetris = step.lines === 4;
-        // Fumen stores the final operation, not the exact last rotation input.
-        // Require a T piece, a possible SRS rotation entry, three T-spin
-        // corners, and a grounded/immobile lock before showing B2B steps.
-        const tSpin = step.type === 'T' && step.rotationEntry && step.tSpinCorners && step.immobile;
-        if (!tetris && !tSpin) return false;
+        // Reuse the replay's spin classification. It deliberately includes
+        // immobility-based non-T all-spins as well as T-spins; restricting this
+        // check to T pieces would reject valid All-Spin+ B2B chains.
+        const spin = !!step.spin;
+        const difficult = tetris || spin || step.perfectClear;
+        if (difficult) chainStarted = true;
+        else if (chainStarted) return false;
       }
-      return true;
+      return chainStarted;
     }
 
     function findMatchingChronologicalFumen(kind, targetCode, candidates) {
@@ -2229,8 +2329,8 @@
             const queueCount = Number(candidate.sequenceCount || 0);
             const totalQueues = Number(candidate.totalQueues || 0);
             const verification = kind === 'b2b'
-              ? `Legacy Solution Finder Cover verified native B2B (Tetris/T-Spin chain) · ${queueCount.toLocaleString()} compatible queues`
-              : `Legacy Solution Finder Cover verified a final four-line clear · ${queueCount.toLocaleString()} compatible queues`;
+              ? `Legacy queue verification reported native B2B (Tetris/T-Spin chain) · ${queueCount.toLocaleString()} compatible queues`
+              : `Legacy queue verification reported a final four-line clear · ${queueCount.toLocaleString()} compatible queues`;
             const examples = sequences.slice(0, 4);
             const queueExamples = examples.join(' · ');
             const resultKey = `${kind}|${sourceCode}|${queueExamples}`;
@@ -2305,7 +2405,7 @@
       }
 
       // Combo is now handled entirely by the shared Tetris Workout pass above.
-      // Solution Finder remains the first-stage PC target-layout generator.
+      // The Rust Path search remains the first-stage PC target-layout generator.
 
       const finalStatus = state.evaluationStatus || {};
       if (state.targetSearchCancelled) {
@@ -2385,7 +2485,7 @@
       let activeGroup = { key:'solutions', title:'Solutions', results:[] };
       groupMap.set(activeGroup.key, activeGroup);
 
-      // Solution Finder's generated HTML is heading-oriented rather than
+      // Path result HTML is heading-oriented rather than
       // section-oriented: solution links follow Japanese/English group titles.
       // Walk headings and Fumen anchors in document order to preserve grouping.
       const nodes = [...doc.body.querySelectorAll('h1,h2,h3,h4,h5,h6,a[href]')];
@@ -3043,6 +3143,7 @@
         if (!steps.length) throw new Error('No usable placement steps in Fumen.');
         let comboStarted = false;
         let comboPreserving = true;
+        let b2bStarted = false;
         let b2bPreserving = true;
         const seenPieceTypes = new Set();
         let noDuplicatePieceTypes = true;
@@ -3051,10 +3152,12 @@
           seenPieceTypes.add(step.type);
           if (step.lines > 0) {
             comboStarted = true;
-            // In TETR.IO All-Spin+, quads and qualifying spins are difficult
-            // clears. An All Clear is explicitly B2B-positive regardless of
-            // clear type; a non-difficult ordinary clear breaks the chain.
-            if (!(step.lines >= 4 || step.spin || step.perfectClear)) b2bPreserving = false;
+            // An ordinary clear before the first difficult clear does not
+            // break B2B because the chain has not started. After a Tetris,
+            // qualifying spin, or All Clear starts it, a normal clear breaks it.
+            const difficult = step.lines >= 4 || step.spin || step.perfectClear;
+            if (difficult) b2bStarted = true;
+            else if (b2bStarted) b2bPreserving = false;
           } else if (comboStarted) {
             comboPreserving = false;
           }
@@ -3062,7 +3165,7 @@
         analysis = {
           ok:true,
           steps,
-          b2bPreserving,
+          b2bPreserving: b2bStarted && b2bPreserving,
           comboPreserving: comboStarted && comboPreserving,
           perfectClear: steps[steps.length-1].perfectClear,
           endsIQuad: steps[steps.length-1].type === 'I' && steps[steps.length-1].lines === 4,
@@ -3080,50 +3183,57 @@
       return [...(state.filters.noDuplicates ? ['noDuplicates'] : []), ...(state.filters.knownPieces ? ['knownPieces'] : [])];
     }
 
-    function knownPieceOrderIsFeasible(result) {
-      const frames = result.animationFrames;
-      if (!Array.isArray(frames) || !frames.length || $('manualPatternToggle').checked) return true;
+    function buildQueueCheckConfig() {
+      if ($('manualPatternToggle').checked) return null;
       const inputs = getInputs();
       const patternInfo = makePattern();
-      if (patternInfo.error) return true;
-      const order = frames.map(frame => frame.type).filter(type => PIECES.includes(type));
-      if (order.length !== frames.length) return false;
+      if (patternInfo.error) return null;
+      // When there is no active/queue/hold piece, order is unconstrained.
+      // History still matters: it reduces the pieces available in the current
+      // bag, so preserve that bag multiset for the alternate-order search.
+      // Only a completely unknown bag can skip the queue feasibility check.
+      if (!inputs.current && !inputs.queue.length && !inputs.hold && !inputs.history.length) return null;
+      return {
+        current:inputs.current,
+        queue:inputs.queue.slice(),
+        boundary:inputs.boundary,
+        hold:inputs.hold,
+        allowHold:$('allowHold').checked,
+        currentRemaining:patternInfo.currentRemaining.slice(),
+        unknownNextCount:patternInfo.unknownNextCount || 0,
+        thirdBagCount:patternInfo.thirdBagCount || 0,
+        nextBagKnown:inputs.sequence.slice(inputs.boundary)
+      };
+    }
 
-      // The initial known sequence is current-piece first when supplied;
-      // otherwise the first visible queue item is the initial active piece,
-      // provided it is inside the current bag. With a zero current-bag
-      // boundary, the active piece is still unknown and the known sequence
-      // begins in the next bag.
-      let queue = inputs.queue.slice();
-      let queueBoundary = inputs.boundary;
+    // Pure queue/hold feasibility check. Kept serializable so the same exact
+    // logic can prune placement-order search inside the Web Worker.
+    function queueOrderCanBuild(order, config) {
+      const PIECES = ['I','O','T','S','Z','L','J'];
+      const queue = config.queue.slice();
+      let queueBoundary = config.boundary;
       let active = '*';
-      if (inputs.current) {
-        active = inputs.current;
-        queueBoundary = Math.max(0, inputs.boundary - 1);
-      } else if (queue.length && inputs.boundary > 0) {
+      if (config.current) {
+        active = config.current;
+        queueBoundary = Math.max(0, config.boundary - 1);
+      } else if (queue.length && config.boundary > 0) {
         active = queue.shift();
-        queueBoundary = Math.max(0, inputs.boundary - 1);
+        queueBoundary = Math.max(0, config.boundary - 1);
       } else {
         queueBoundary = 0;
       }
       queueBoundary = Math.min(queue.length, queueBoundary);
-
-      const nextBagKnown = inputs.sequence.slice(inputs.boundary);
+      const nextBagKnown = config.nextBagKnown;
       const nextBagPool = PIECES.filter(piece => !nextBagKnown.includes(piece));
-      const allowHold = $('allowHold').checked;
       const initial = {
         active,
-        hold:inputs.hold || '',
+        hold:config.hold || '',
         qi:0,
-        pool:patternInfo.currentRemaining.slice(),
+        pool:config.currentRemaining.slice(),
         stage:'current',
-        nextLeft:patternInfo.unknownNextCount || 0,
-        thirdLeft:patternInfo.thirdBagCount || 0
+        nextLeft:config.unknownNextCount,
+        thirdLeft:config.thirdBagCount
       };
-
-      // Return every legal next active piece and the stream state after that
-      // draw. Known queue entries retain their order; unknown pieces are drawn
-      // without replacement within their own 7-bag.
       const advance = (hold, qi, pool, stage, nextLeft, thirdLeft) => {
         if (stage === 'current') {
           if (qi < queueBoundary) return [{active:queue[qi],hold,qi:qi+1,pool,stage,nextLeft,thirdLeft}];
@@ -3167,9 +3277,7 @@
         };
         for (const st of states) {
           placeActive(st);
-          if (!allowHold) continue;
-
-          // Swap a matching preloaded/stored piece into the active slot.
+          if (!config.allowHold) continue;
           if (st.hold === wanted) {
             if (st.active === '*') {
               for (const stored of st.pool) {
@@ -3181,9 +3289,6 @@
               for (const n of advance(st.active,st.qi,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
             }
           }
-
-          // With an empty hold slot, stash the active piece and lock the next
-          // known queue piece when it matches the desired placement.
           if (!st.hold && st.qi < queue.length && queue[st.qi] === wanted &&
               !(st.stage === 'current' && st.qi >= queueBoundary && st.pool.length)) {
             if (st.active === '*') {
@@ -3196,9 +3301,6 @@
               for (const n of advance(st.active,st.qi+1,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
             }
           }
-
-          // Hold an unknown active piece, draw the desired piece from the
-          // remaining bag pool, then continue with the held piece stored.
           if (!st.hold && st.active === '*' && st.pool.includes(wanted) &&
               (st.qi >= queue.length || (st.stage === 'current' && st.qi >= queueBoundary))) {
             const afterWanted = st.pool.filter(piece => piece !== wanted);
@@ -3209,9 +3311,6 @@
               for (const n of advance(stored,st.qi,afterStored,st.stage,storedLeft.nextLeft,storedLeft.thirdLeft)) add(n);
             }
           }
-
-          // Hold a known active piece, draw and lock the desired unknown piece.
-          // Only that one draw is consumed; do not silently skip another bag piece.
           if (!st.hold && st.active && st.active !== '*' && st.qi >= queue.length &&
               st.pool.includes(wanted) &&
               ((st.stage === 'current' && st.qi >= queueBoundary) ||
@@ -3226,6 +3325,16 @@
         if (!states.length) return false;
       }
       return states.length > 0;
+    }
+
+    function knownPieceOrderIsFeasible(result) {
+      const frames = result.animationFrames;
+      if (!Array.isArray(frames) || !frames.length) return true;
+      const config = buildQueueCheckConfig();
+      if (!config) return true;
+      const order = frames.map(frame => frame.type).filter(type => ['I','O','T','S','Z','L','J'].includes(type));
+      if (order.length !== frames.length) return false;
+      return queueOrderCanBuild(order, config);
     }
 
     function resultPassesFilters(result, filters) {
@@ -3422,7 +3531,7 @@
           const probability = document.createElement('div');
           probability.className = 'solution-probability';
           probability.textContent = r.engine === 'tetris-workout' ? (Number(r.probability) >= 0 ? `${Number(r.probability).toFixed(2)}% PC` : 'Verified') : (r.percent || '—');
-          probability.title = r.engine === 'tetris-workout' ? 'PC probability from Solution Finder for this target layout. This is not the conditional probability of the B2B / Quad End / Combo placement order, because the target-order search does not yet simulate queue and hold.' : 'Share of all checked queues covered by this solution (cov%)';
+          probability.title = r.engine === 'tetris-workout' ? 'PC probability from the Rust Path search for this target layout. This is not the conditional probability of the B2B / Quad End / Combo placement order, because the target-order search does not yet simulate queue and hold.' : 'Share of all checked queues covered by this solution (cov%)';
           const coverageTrack = document.createElement('div');
           coverageTrack.className = 'coverage-track';
           const coverageFill = document.createElement('div');
@@ -3498,7 +3607,13 @@
     $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
     for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('pathButton').addEventListener('click', () => { if (state.busy || state.targetWorker || state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''))) abortCurrentSearch(); else runSolver('path'); });
-    $('connectionButton').addEventListener('click', () => chooseFolder());
+    $('connectionButton').addEventListener('click', async () => {
+      await refreshBackendLogs();
+      showResultArea();
+      const consoleDetails = $('consoleOutput').closest('details');
+      if (consoleDetails) consoleDetails.open = true;
+      $('consoleOutput').scrollIntoView({behavior:'smooth', block:'end'});
+    });
     $('viewResultsButton').addEventListener('click', () => {
       if ($('resultsModal').classList.contains('hidden')) showResultArea();
       else hideResultArea();
@@ -3509,7 +3624,6 @@
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') { hideResultArea(); $('profileModal').classList.add('hidden'); }
     });
-    $('chooseSetupFolderButton').addEventListener('click', chooseFolder);
     $('cancelSetupButton').addEventListener('click', () => $('setupModal').classList.add('hidden'));
     $('manualPatternToggle').addEventListener('change', () => {
       $('manualPatternPanel').classList.toggle('hidden', !$('manualPatternToggle').checked);

@@ -1,34 +1,44 @@
 # Third-party notices
 
-The root `LICENSE` applies to original PC Finder code only. The components below retain their own terms.
+The root `LICENSE` applies to original PC Finder code only. Dependencies retain their own licenses.
 
-## Solution Finder
+## Bitris
 
-- Project: https://github.com/knewjade/solution-finder
+- Project: https://github.com/knewjade/bitris
+- Upstream package version: `0.3.0` (fetched from the `main` branch; the exact Git commit is recorded in `rust-backend/Cargo.lock` after the first successful build)
+- Source: Git dependency `https://github.com/knewjade/bitris` (not a crates.io package)
 - License: MIT
-- Copyright: Copyright (c) 2020 knewjade
-- License text: `licenses/solution-finder/MIT-LICENSE.txt`
+- Copyright: Copyright (c) 2023 knewjade
+- License text: `licenses/bitris/MIT-LICENSE.txt`
 
-The bundled `solution-finder/sfinder.jar` also contains Apache Commons CLI. Its Apache License 2.0 text and notice are provided at:
+Bitris is an alpha Rust library with an unstable API. This project uses it as a board/move-generation library; PC Finder implements its own application-level Path and Probability searches.
 
-- `licenses/solution-finder/Apache-2.0-LICENSE.txt`
-- `licenses/solution-finder/Apache-2.0-NOTICE.txt`
+## Rust `fumen` crate
 
-The JAR itself also carries these files in `META-INF/`.
+- Package: https://crates.io/crates/fumen
+- Version: `0.1.2` (pinned in `rust-backend/Cargo.toml`)
+- Source: crates.io package `fumen`
+- License: MIT
+- Used by the Rust backend for Fumen parsing and Path result encoding.
 
-## tetris-fumen
+## JavaScript `tetris-fumen`
 
 - Project: https://github.com/knewjade/tetris-fumen
 - Runtime package: `tetris-fumen@1.1.3`, loaded from `https://esm.sh/`
+- Source: https://github.com/knewjade/tetris-fumen; loaded at runtime from `https://esm.sh/`
 - License: MIT
 - Copyright: Copyright (c) 2019
 - License text: `licenses/tetris-fumen/MIT-LICENSE.txt`
 
-This package is loaded at runtime and is not bundled as a standalone dependency in this archive.
+The browser module is loaded at runtime rather than bundled in this archive.
 
 ## Tetris Workout
 
 - Project: https://github.com/AndrewEmets/TetrisWorkout
 - Runtime modules: `pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js`, loaded from the project's GitHub Pages deployment.
 
-No license file was visible in the upstream repository root when this notice was prepared (2026-12-01). PC Finder does not bundle those source files. Public availability should not be interpreted as a license to copy, modify, or redistribute them. Contact the upstream maintainer for permission or replace the dependency before bundling those modules.
+No license file was visible in the upstream repository root when this notice was prepared (2026-12-01). PC Finder does not bundle those source files. Public availability should not be interpreted as permission to redistribute or modify them. Contact the upstream maintainer before bundling these modules into an offline release.
+
+## Rust dependency graph
+
+The Rust backend also uses Axum, Tokio, Rayon, Serde, directories, open, and UUID, plus their transitive dependencies. Their license metadata is published through crates.io and is included with their respective source distributions. The release maintainer should generate an updated third-party license inventory from the committed `Cargo.lock` before publishing prebuilt binaries.

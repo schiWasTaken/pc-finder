@@ -1,2 +1,6 @@
-pcfinder.properties
-solution-finder/
+# Rust build output
+target/
+
+# Local solver outputs
+output/
+*.log

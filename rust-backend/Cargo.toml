@@ -1,0 +1,27 @@
+[package]
+name = "pc-finder-backend"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Cross-platform local backend for PC Finder"
+
+[dependencies]
+axum = { version = "0.7.9", features = ["form", "query", "json"] }
+# Bitris is hosted on GitHub, not published to crates.io. Cargo.lock records the
+# exact upstream commit resolved from main after the first successful build.
+bitris = { git = "https://github.com/knewjade/bitris", branch = "main" }
+directories = "6.0"
+fumen = "=0.1.2"
+open = "5.3"
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.44", features = ["macros", "rt-multi-thread", "net", "signal", "fs"] }
+uuid = { version = "1.16", features = ["v4"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

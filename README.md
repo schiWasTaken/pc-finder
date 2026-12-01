@@ -1,135 +1,159 @@
 # PC Finder
 
-A local Windows interface for [Solution Finder](https://github.com/knewjade/solution-finder), with a native Fumen board editor and additional reachable-order checks for B2B, Combo, and Quad End.
+PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend remains a single HTML application; a small local Rust server serves it and performs the first-stage Path and Probability searches. Extended B2B, Combo, and Quad End analysis remains in the browser through the Tetris Workout worker.
 
-PC Finder runs the solver on your computer and serves its interface from `127.0.0.1`. It is a wrapper and workflow improvement, not a replacement solver.
+> **Rust backend prototype:** this is an experimental replacement, not yet a verified release. The Java/Solution Finder runtime has been removed from this package, but the Rust solver is not yet a complete or numerically verified replacement. Run the Rust tests and compare the reference corpus before relying on its results. See [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md).
 
 ## Features
 
-- Edit a starting field directly or load a Fumen code/URL.
-- Search PC solutions with Solution Finder's Path command; inspect Unique and Minimal results.
-- Enter the current piece, hold piece, visible queue, and 7-bag history.
-- Calculate PC probability with an optional automatic-recalculation toggle.
-- Search alternative reachable placement orders for B2B, Combo, and Quad End.
-- Filter extended results against known pieces and exclude duplicate piece types.
-- Preview placement sequences and open generated Fumens in the Japanese viewer or HardDrop.
+- Edit or paste Tetris Fumen boards.
+- Search reachable perfect-clear placement sequences from a field and piece pattern.
+- Calculate a queue-pattern PC success percentage and prefix tree.
+- Model current piece, initial hold, ordinary hold use, known queue pieces, and 7-bag-generated patterns.
+- Inspect Path results as Fumen, grouped by whether a line clear occurs during the construction sequence.
+- Run B2B, Combo, and Quad End target-layout checks with the existing Tetris Workout worker.
+- Filter extended-search results against known piece availability; when a known queue exists, compatibility is checked during placement-order search so alternate valid orders are not hidden.
+- Skip chronological queue checking when no current, queue, or hold piece is known; used-piece history still constrains the available bag.
 - Save and restore board profiles.
 
 ## Requirements
 
-- Windows 10 or 11.
-- Java 8 or newer available on `PATH`.
-- The bundled `solution-finder` directory, or another Solution Finder installation with `sfinder.bat` at its root.
-- Internet access to load the Fumen codec and Tetris Workout reachability modules at runtime.
+### Running a development checkout
 
-The archive includes `wrapper-bridge.jar` and a Solution Finder `sfinder.jar`, but it does not include a Java runtime. Java must currently be installed separately.
+- Stable Rust toolchain and Cargo, installed with [rustup](https://rustup.rs/).
+- A modern browser.
+- Internet access for the frontend's runtime-loaded Tetris Workout and JavaScript Fumen modules.
 
-## Quick start
+Java and PowerShell are not required. The backend is written in Rust and binds only to `127.0.0.1:8765`.
 
-1. Extract the archive.
-2. Double-click `start.bat`.
-3. Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) if the browser does not open automatically.
-4. If PC Finder does not detect Solution Finder, click the connection status and select the extracted directory whose root contains `sfinder.bat`.
-5. Keep the command window open while using PC Finder.
+### Running a packaged release
 
-For automatic first-run detection, place the extracted Solution Finder directory beside `start.bat` and `wrapper-bridge.jar`. A versioned folder name is fine; the important part is that `sfinder.bat` is at the selected directory's root.
+End users do **not** need Rust or Cargo. A release archive should contain the platform-specific compiled backend executable alongside `index.html` and the `start` script. Build one archive per operating system and CPU target; a Windows executable cannot be used on Linux or macOS.
 
-## Using the board editor
+## Quick start (development)
 
-Paste a Fumen code or URL into **Fumen code**. The selected page is shown in the editor. Paint pieces from the palette, erase with right-click or right-drag, and scroll over the board or palette to cycle the paint colour. **Revert to pasted version** restores the original pasted Fumen.
+1. Install stable Rust using [rustup](https://rustup.rs/).
+2. Extract or clone the repository.
+3. Run the platform launcher from the repository root:
 
-The yellow marker sets **Maximum height / lines**, which maps to Solution Finder's `--clear-line` input. The editor includes the selected page's locked operation when checking the solver's empty-cell requirement. The selected Fumen page is passed to Solution Finder using its 1-based page number.
+   **Windows:** double-click `start.bat` or run it in Command Prompt.
 
-## Queue, hold, and 7-bag input
+   **Linux / macOS:**
+   ```sh
+   chmod +x start.sh
+   ./start.sh
+   ```
 
-The queue controls describe pieces known to the user:
+4. The launcher builds and starts the Rust backend with Cargo. The browser should open at [http://127.0.0.1:8765/](http://127.0.0.1:8765/).
+5. Keep the terminal window open while using PC Finder. Stop the server with Ctrl+C.
 
-- The five visible queue slots are entered in draw order.
-- **Current piece** is prepended to the visible sequence.
-- **Hold piece** initializes the solver's hold slot.
-- **Pieces already used from current bag** records pieces drawn before the visible queue.
-- The **Quick piece input** is seven positional characters (five queue slots, current, hold), followed by the bag-history letters. Use `-` for an empty positional slot. For example, `iolts--szj` means queue `I O L T S`, no current or hold piece, and `S Z J` already used from the current bag.
+The first Cargo build downloads registry dependencies and fetches Bitris directly from its GitHub repository (`https://github.com/knewjade/bitris`, `main` branch). Bitris is not published to crates.io, so it must be declared as a Git dependency. If the browser does not open automatically, visit the local address manually. An internet connection is required for the first build.
 
-By default, the known sequence is treated as part of the current bag. Disable **All sequence in current bag** when it crosses into the next bag. The generated pattern is extended as needed for Solution Finder's `percent` command, which requires at least ten pieces in current versions. **Override pattern manually** replaces the generated pattern with Solution Finder pattern syntax; when enabled, the visible queue and bag controls no longer describe the search pattern.
+## Build and test
 
-## Probability
+Run these commands from the repository root:
 
-The inline **Automatic probability** toggle is off by default. Turn it on to calculate PC probability and recalculate it when the board, queue, or relevant solver settings change. With it off, no probability searches are started in the background; switching it off also requests cancellation of an in-progress automatic calculation.
+```sh
+cargo test --manifest-path rust-backend/Cargo.toml
+cargo build --release --manifest-path rust-backend/Cargo.toml
+```
 
-Probability is based on the current Solution Finder pattern and the bag history entered. It is not a universal chance for every possible queue. The extended B2B, Combo, and Quad End cards display the PC-layout probability of their source target; this is not the conditional probability of obtaining that particular reordered placement sequence from the entered queue.
+The backend executable is created at:
 
-## Search types
+- Windows: `rust-backend/target/release/pc-finder-backend.exe`
+- Linux / macOS: `rust-backend/target/release/pc-finder-backend`
+
+To test the locally built executable with the existing launcher, copy it to the repository root:
+
+**Windows (Command Prompt):**
+```bat
+copy rust-backend\target\release\pc-finder-backend.exe pc-finder-backend.exe
+start.bat
+```
+
+**Linux / macOS:**
+```sh
+cp rust-backend/target/release/pc-finder-backend ./pc-finder-backend
+./start.sh
+```
+
+`start.bat` and `start.sh` prefer a compiled root-level executable. If it is absent, they run `cargo run --release` for development use. A release maintainer should build and test the executable on the corresponding target, then package it alongside the frontend and launcher. Commit the generated `rust-backend/Cargo.lock` after the first successful Cargo resolution. It records the exact Git commit fetched for Bitris as well as the registry dependency versions, so later builds do not silently move with upstream `main`. This archive does not include a generated lockfile because Cargo was unavailable in the environment where the prototype was assembled.
+
+## Queue, hold, and pattern semantics
+
+The visible current piece and queue are placed at the start of the generated pattern in draw order. An entered hold piece is sent separately as the initial hold-slot content; the backend removes its marker token from the draw queue and initializes the hold slot with it. Hold can then be used normally during search.
+
+The Rust pattern parser currently supports the patterns generated by PC Finder:
+
+- Literal pieces: `I, T, O`
+- Choice sets: `[IOTS]`
+- Exclusion sets: `[^I]`
+- Ordered permutations: `[IOTS]p3`
+- Full permutations: `[IOTS]!`
+- All seven pieces: `*pN` and `*!`
+- Multiple lines, comma-separated tokens, semicolon-separated alternatives, and `#` comments
+
+This is a documented subset, not a claim of full Solution Finder pattern-language compatibility. Probability expands to the necessary depth, or one extra piece when Hold is enabled and the supplied pattern has that extra depth. Path retains up to two extra source pieces because Solution Finder's `ValidPiecesPool` uses the next token when constructing reduced hold sets. The initial-hold marker counts toward the supplied depth and is then moved into the explicit hold state.
+
+## Search behavior and limitations
 
 ### Path
 
-Solution Finder's Path command generates PC solutions from the selected field and input pattern. PC Finder displays the Unique and Minimal result groups. Coverage and percentages are taken from the checked queue pattern set; they describe the share of those checked queues covered by a solution, not all possible future queues.
+Path no longer uses queue sequences as its outer search loop. It first enumerates geometric exact covers of the empty cells in the selected 10×clear-line region, pruning against all allowed piece-count vectors at once. Each completed target layout then enters a separate build-up pass: candidate operations are translated through cleared rows, checked against Bitris' reachable placements, and explored in different chronological orders. Pattern matching reproduces Solution Finder's `ValidPiecesPool` forward hold expansion and `ReverseOrderLookUp` mapping before the layout's queue coverage is counted. These independent pattern expansions are parallelized with Rayon; Path does not run a full reachability search for every queue permutation.
 
-### B2B, Combo, and Quad End
+Both **Unique** and **Minimal** HTML result layers are generated. Minimal keeps layouts whose supported queue-sequence sets are not covered by another layout's set. This follows the purpose of Solution Finder's `Selector`, but the current packer is an independent exact-cover implementation—not a literal port of the upstream `SeparableMinos` / `ColumnField` / `PerfectPackSearcher` internals. It currently requires the entire field to fit inside the selected 1–10 row region. Exact parity with Solution Finder has not yet been demonstrated.
 
-These tabs use a two-stage search:
+### Probability
 
-1. Solution Finder Path generates the candidate PC target layouts using the entered field and pattern.
-2. Tetris Workout checks reachable placements and searches alternative lock orders using each target's piece multiset.
+The Rust Probability implementation tests each distinct generated queue prefix with a reachability DFS and reports successful queues divided by tested unique queues. It shares exact failures and expands successful no-hold results through reachable build orders; successful hold results are expanded with Solution Finder's reverse hold-order lookup and wildcard slot. It also displays a prefix success tree. The Bitris checker is still independent of Java's `SimpleSearcherCore` / `Candidate` and has not yet passed numerical parity tests against Solution Finder across a representative corpus.
 
-The extended search uses TETR.IO-style SRS+ reachability, including 180-degree rotations, T-spin detection, and non-T immobility-based all-spin detection. Combo requires at least one line clear and then a line clear on every remaining lock. B2B requires a qualifying uninterrupted sequence of difficult clears. Quad End requires the final placement to be an I that clears four lines and leaves the board empty.
+### Reachability rules
 
-The extended search is bounded by a 100-second global budget and 6,000 memoized states per target. A target that times out is unresolved, not a confirmed no-match.
+The backend uses Bitris 0.3.0 with SRS movement rules. Bitris documents that its SRS kick table does not support 180-degree rotation. Therefore, this backend does not reproduce Solution Finder's `Softdrop180` mode or Tetris Workout's SRS+ 180-degree behavior. The frontend's extended Tetris Workout checks still use their own runtime-loaded worker implementation and are not replaced by Bitris.
 
-**Queue limitation:** Tetris Workout searches placement orders for the target's piece set; it does not simulate the original queue or all future 7-bag draws. The default **Exclude impossible sequences** post-search filter checks whether a discovered order can be supplied by the entered current piece, hold, known queue, bag history, and bag boundary. It is a compatibility filter, not a full simulation of unknown future draws. Manual pattern override bypasses this filter because the visible queue controls no longer represent the active pattern.
+### Safety limits
 
-B2B and Quad End show a representative result per target. Combo can show multiple distinct reachable orders per target. Minimal results are a reduced set and are not guaranteed to be exhaustive.
+The current prototype deliberately bounds searches:
 
-## Result previews and Fumen links
+- At most 20 pieces required by the field.
+- At most 250,000 expanded unique queue sequences.
+- Probability: at most 200,000 visited states per queue search.
+- Path: at most 25,000 distinct target layouts.
+- At most 16 Rust worker threads.
+- At most 50,000 cached board/piece move lists.
 
-Standard Path results animate their split Fumen pages. Extended results animate the reconstructed placement order from the reachability search. Use the result controls to step through or play/pause an animation. The **PC setup** view shows the completed target layout.
+When a cap is reached, the backend prints a warning; the result must be treated as incomplete rather than as proof that no solution exists.
 
-Extended results are re-encoded as their own Fumen sequence so the exported order matches the preview. Each result offers the Japanese Fumen viewer and HardDrop. The Fumen codec decodes v110/v115 and encodes v115.
+## Architecture
 
-## Solver settings
+- `index.html` — existing browser UI, board editor, result renderer, Fumen integration, and Tetris Workout worker.
+- `rust-backend/src/main.rs` — cross-platform loopback HTTP server, profile storage, output storage, request cancellation, and launcher integration.
+- `rust-backend/src/solver.rs` — Fumen input parsing, queue-pattern expansion, geometry-first Path packing, build-up/reachability validation, Probability search, and Fumen export.
+- `rust-backend/Cargo.toml` — Rust dependencies, including Bitris 0.3.0 fetched from its upstream Git repository and Fumen 0.1.2 from crates.io.
+- `start.bat` / `start.sh` — native Windows and Unix-like launchers.
 
-- **Maximum height / lines** maps to `--clear-line`.
-- **Allow hold** maps to Solution Finder's hold option.
-- **Drop** selects soft drop or hard drop.
-- **Threads** maps to `--threads`.
-- **Tree depth** is used by the probability command.
+The backend retains the frontend's API routes: `/api/config`, `/api/profiles`, `/api/setup`, `/api/run`, `/api/cancel`, `/api/output`, and `/api/open-output`. The Rust server serves `index.html` directly from the application directory. User profiles and run outputs are stored in the operating system's application-data directory rather than beside the executable.
 
-The Search panel's additional settings contain less frequently changed options.
+Tetris Workout modules and the browser-side `tetris-fumen` module are still loaded from their upstream runtime hosts. An internet connection is therefore needed for those frontend features. The Rust `fumen` crate is used by the backend for parsing and Path Fumen export.
 
-## Architecture and runtime dependencies
+## Development notes
 
-- `index.html` contains the browser UI, board editor, result renderer, and Tetris Workout worker integration.
-- `PcfinderServer.java` and `wrapper-bridge.jar` provide the loopback HTTP bridge and launch Solution Finder.
-- `solution-finder/sfinder.jar` performs Path and probability searches.
-- The `tetris-fumen` 1.1.3 module is loaded from `esm.sh` for Fumen encoding and decoding.
-- Tetris Workout's `pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js` modules are loaded from its GitHub Pages deployment for extended reachability searches.
+Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified.
 
-The server binds to `127.0.0.1`, not to all network interfaces. The application needs internet access for the runtime-loaded modules; the search itself is performed locally.
+The next major compatibility task is differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
 
 ## Troubleshooting
 
-- **The page does not load:** make sure the `start.bat` command window is still open and visit `http://127.0.0.1:8765/`.
-- **Java is not found:** install a 64-bit Java 8+ runtime and make sure `java` works from a new Command Prompt.
-- **Solution Finder is not connected:** use the connection status to select the folder containing the root-level `sfinder.bat`.
-- **The board editor cannot load Fumen:** check internet access to `esm.sh`, then reload.
-- **B2B / Combo / Quad End cannot load:** check internet access to the Tetris Workout GitHub Pages host, then reload.
-- **The empty-cell validation fails:** check the selected Fumen page, its locked operation, and **Maximum height / lines**. Solution Finder requires the empty-cell count in that region to be a non-negative multiple of four.
+- **The browser cannot connect:** make sure the backend process is still running and visit `http://127.0.0.1:8765/`.
+- **Cargo is not found:** install stable Rust with rustup, restart the terminal, and check `cargo --version`.
+- **Bitris cannot be resolved:** make sure the machine can access `https://github.com/knewjade/bitris`; Bitris is a Git dependency, not a crates.io package. The manifest fetches its `main` branch and Cargo records the resolved commit in `Cargo.lock`.
+- **The port is already in use:** close any previous PC Finder backend process before launching another instance.
+- **Fumen or extended searches fail to load:** check internet access to the Fumen and Tetris Workout runtime hosts, then reload the browser.
+- **A search reports a safety-limit warning:** narrow the input pattern, lower the search depth if applicable, or treat the results as partial.
+- **A result differs from the old Java version:** consult the compatibility notes; exact Java/Rust solver parity is not yet established.
 
-## Development checks
+## Licensing
 
-The browser application is a single HTML file. Useful local checks include:
+The root [MIT License](LICENSE) applies to original PC Finder code only. Rust and frontend dependencies retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
-```powershell
-# Compile with JDK 9+ while targeting Java 8 APIs and bytecode
-javac --release 8 -d .\build .\PcfinderServer.java
-
-# Check the inline browser script with Node.js after extracting it from index.html
-node --check .\index.js
-```
-
-The `--release` option requires JDK 9 or newer even though it targets Java 8 APIs and bytecode. The packaged JAR should be rebuilt whenever `PcfinderServer.java` changes. Local connection settings (`pcfinder.properties`) and generated Solution Finder output are intentionally excluded from source control and release archives. The current workflow has been tested on Windows for process launching; verify the final release on a clean Windows machine before publishing.
-
-## Licensing and third-party software
-
-The root `LICENSE` applies to original PC Finder code only. Before publishing, replace the generic copyright-holder line with the actual person or organization that owns the PC Finder code. Third-party components retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
-
-The Tetris Workout modules are loaded from the upstream public deployment and are not included in this archive. No license file was visible in that repository when this project documentation was reviewed. Do not assume that public availability grants permission to redistribute or modify those modules; obtain permission from the maintainer or replace that runtime dependency before distributing a build that bundles the code.
+The Tetris Workout modules are loaded from the upstream public deployment and are not bundled here. No license file was visible in that repository when this documentation was reviewed. Public availability does not itself grant redistribution rights; obtain clarification from the maintainer before redistributing those modules or bundling them into an offline package.
