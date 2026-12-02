@@ -1782,7 +1782,20 @@
           return key;
         }
         function cellsKey(cells) {
-          return cells.map(cell => cell.join(',')).sort().join(';');
+          // Four board-cell indices fit into four 9-bit lanes (Board.H is below
+          // 512). A numeric canonical key avoids allocating coordinate strings
+          // and sorting arrays in the innermost placement-matching loop.
+          let a = cells[0][1] * width + cells[0][0];
+          let b = cells[1][1] * width + cells[1][0];
+          let c = cells[2][1] * width + cells[2][0];
+          let d = cells[3][1] * width + cells[3][0];
+          let t;
+          if (a > b) { t=a; a=b; b=t; }
+          if (c > d) { t=c; c=d; d=t; }
+          if (a > c) { t=a; a=c; c=t; }
+          if (b > d) { t=b; b=d; d=t; }
+          if (b > c) { t=b; b=c; c=t; }
+          return a + b * 512 + c * 262144 + d * 134217728;
         }
         function makeBoard(layout) {
           const board = new TW.Board();
@@ -1829,7 +1842,7 @@
         }
         function cloneSteps(steps) { return steps.map(step => ({...step, fieldRows:step.fieldRows.map(row=>row.slice()), cells:step.cells.map(cell=>cell.slice()), path:step.path.slice()})); }
 
-        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress, queueCheckConfig) {
+        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress, queueCheckConfig, sharedReachability) {
           const board = makeBoard(layout);
           const pieces = layout.placements || [];
           const count = pieces.length;
@@ -1837,7 +1850,11 @@
           const allMask = (1 << count) - 1;
           const seen = new Set();
           const queueOrderCache = new Map();
-          const reachability = new Map();
+          // Reachability depends only on (board, piece type), not on the target
+          // layout or the B2B/Combo/Quad-End history. Reuse those expensive SRS
+          // searches across all 250 layouts instead of rebuilding them per layout.
+          const reachability = sharedReachability?.map || new Map();
+          const maxSharedReachabilityEntries = 8000;
           const found = {combo:[]};
           const comboLimit = 8;
           const comboSeen = new Set();
@@ -1845,12 +1862,24 @@
           const wantB2B = requestedKinds.includes('b2b');
           const wantQuad = requestedKinds.includes('iQuad');
           const wantCombo = requestedKinds.includes('combo');
-          function getSearch(currentBoard, type) {
-            const key = boardKey(currentBoard) + ':' + type;
+          function getSearch(currentBoard, type, boardSignature) {
+            const key = boardSignature + ':' + type;
             let result = reachability.get(key);
-            if (!result) {
-              result = TW.Search.search(currentBoard, type);
+            if (result) {
+              if (sharedReachability) sharedReachability.hits++;
+              // Refresh the entry in this bounded LRU-style cache.
+              reachability.delete(key);
               reachability.set(key, result);
+              return result;
+            }
+            if (sharedReachability) sharedReachability.misses++;
+            result = TW.Search.search(currentBoard, type);
+            reachability.set(key, result);
+            // Bound memory on unusually large searches. Recently used keys are
+            // refreshed above, so the oldest entry is the least recently used.
+            if (reachability.size > maxSharedReachabilityEntries) {
+              const oldest = reachability.keys().next().value;
+              if (oldest !== undefined) reachability.delete(oldest);
             }
             return result;
           }
@@ -1877,7 +1906,8 @@
             // Keep different prefixes separate or an infeasible order could
             // suppress a later feasible order that reaches the same board.
             const queueOrderKey = queueCheckConfig ? '|queue:' + steps.map(step => step.type).join('') : '';
-            const stateKey = boardKey(currentBoard) + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey + quadTerminalKey + queueOrderKey;
+            const currentBoardSignature = boardKey(currentBoard);
+            const stateKey = currentBoardSignature + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey + quadTerminalKey + queueOrderKey;
             if (queueCheckConfig && steps.length) {
               const prefix = steps.map(step => step.type).join('');
               let feasible = queueOrderCache.get(prefix);
@@ -1891,7 +1921,7 @@
             seen.add(stateKey);
             nodes++;
             if (nodes > perLayoutLimit) { capped = true; return true; }
-            if ((nodes & 63) === 0) {
+            if ((nodes & 255) === 0) {
               await delay();
               if (cancelled) return true;
               if (performance.now() >= deadline) { timedOut = true; return true; }
@@ -1939,7 +1969,7 @@
               if (!mappable) continue;
               if (wanted.some(([x,y]) => currentBoard.blocked(x,y))) continue;
               const wantedKey = cellsKey(wanted);
-              const result = getSearch(currentBoard, target.type);
+              const result = getSearch(currentBoard, target.type, currentBoardSignature);
               for (const placement of result.placements) {
                 const actualKey = cellsKey(TW.Pieces.cellsOf(placement));
                 if (actualKey !== wantedKey) continue;
@@ -1998,6 +2028,7 @@
           const requestedKinds = message.kinds || [];
           const nodeLimit = Math.max(100, Number(message.nodeLimit) || 6000);
           let processed = 0, totalNodes = 0, incomplete = 0, foundCount = 0, timedOut = false;
+          const sharedReachability = {map:new Map(), hits:0, misses:0};
           self.postMessage({type:'progress', processed:0, total:layouts.length, nodes:0, elapsedMs:0, message:'Tetris Workout core ready; starting target-layout search.'});
           for (let i=0; i<layouts.length; i++) {
             if (cancelled) break;
@@ -2005,7 +2036,7 @@
             const layout = layouts[i];
             try {
               const reportActive = layoutNodes => self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes + layoutNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, activeLayout:i+1, layoutNodes});
-              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive, message.queueCheckConfig || null);
+              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive, message.queueCheckConfig || null, sharedReachability);
               totalNodes += result.nodes;
               if (result.b2b) {
                 foundCount++;
@@ -2031,7 +2062,8 @@
             await delay();
             if (timedOut || cancelled) break;
           }
-          self.postMessage({type:'done', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, timedOut, cancelled});
+          self.postMessage({type:'done', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, timedOut, cancelled,
+            reachabilityCacheHits:sharedReachability.hits, reachabilityCacheMisses:sharedReachability.misses, reachabilityCacheEntries:sharedReachability.map.size});
         }
 
         self.onmessage = event => {
@@ -2202,6 +2234,7 @@
               incompleteLayouts:message.incomplete, timedOut:message.timedOut, cancelled:message.cancelled, elapsedMs:message.elapsedMs, searchNodes:message.nodes
             };
             $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${message.processed}/${message.total} layouts, ${Number(message.nodes||0).toLocaleString()} search states, ${(Number(message.elapsedMs||0)/1000).toFixed(1)} seconds, ${message.foundCount||0} verified setups, ${message.incomplete||0} layouts not fully searched.\n`;
+            if (Number.isFinite(message.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(message.reachabilityCacheHits).toLocaleString()} hits / ${Number(message.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(message.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
             if (message.timedOut || message.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
             $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
             state.targetWorker = null;

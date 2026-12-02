@@ -138,9 +138,9 @@ Tetris Workout modules and the browser-side `tetris-fumen` module are still load
 
 ## Development notes
 
-Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified.
+Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified. [PERFORMANCE-NOTES.md](PERFORMANCE-NOTES.md) records the hot-path optimizations and current regression targets.
 
-The next major compatibility task is differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
+Performance work now targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The next major compatibility task remains differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
 
 ## Troubleshooting
 
