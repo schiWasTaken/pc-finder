@@ -1,4 +1,5 @@
 mod solver;
+mod extended_search;
 
 use axum::{
     body::Bytes,
@@ -17,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     process,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -35,6 +36,55 @@ struct AppState {
     runs: Arc<Mutex<HashMap<String, RunInfo>>>,
     active: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     logs: Arc<Mutex<Vec<String>>>,
+    workout_jobs: Arc<Mutex<HashMap<String, Arc<WorkoutJob>>>>,
+}
+
+struct WorkoutJob {
+    started: Instant,
+    cancelled: Arc<AtomicBool>,
+    done: AtomicBool,
+    processed: AtomicUsize,
+    total: usize,
+    nodes: AtomicUsize,
+    incomplete: AtomicUsize,
+    found_count: AtomicUsize,
+    timed_out: AtomicBool,
+    stats: Mutex<extended_search::SearchStats>,
+    results: Mutex<Vec<extended_search::WorkoutFound>>,
+}
+
+impl WorkoutJob {
+    fn new(total: usize) -> Self {
+        Self {
+            started: Instant::now(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            done: AtomicBool::new(false),
+            processed: AtomicUsize::new(0),
+            total,
+            nodes: AtomicUsize::new(0),
+            incomplete: AtomicUsize::new(0),
+            found_count: AtomicUsize::new(0),
+            timed_out: AtomicBool::new(false),
+            stats: Mutex::new(extended_search::SearchStats { total, ..Default::default() }),
+            results: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkoutCancelForm {
+    #[serde(default)]
+    job_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkoutStatusQuery {
+    #[serde(default)]
+    job_id: String,
+    #[serde(default)]
+    result_offset: usize,
 }
 
 #[derive(Clone)]
@@ -169,6 +219,7 @@ async fn main() {
         runs: Arc::new(Mutex::new(HashMap::new())),
         active: Arc::new(Mutex::new(HashMap::new())),
         logs: Arc::new(Mutex::new(Vec::new())),
+        workout_jobs: Arc::new(Mutex::new(HashMap::new())),
     };
     push_log(&state.logs, format!("PC Finder Rust backend logging-v1 started (PID {}). Data directory: {}", process::id(), state.data_root.display()));
 
@@ -181,6 +232,9 @@ async fn main() {
         .route("/api/setup", post(setup))
         .route("/api/run", post(run_solver))
         .route("/api/cancel", post(cancel_run))
+        .route("/api/workout/start", post(workout_start))
+        .route("/api/workout/status", get(workout_status))
+        .route("/api/workout/cancel", post(workout_cancel))
         .route("/api/output", get(output_html))
         .route("/api/open-output", post(open_output))
         .with_state(state.clone());
@@ -416,6 +470,160 @@ async fn run_solver(State(state): State<AppState>, Form(form): Form<RunForm>) ->
         minimal_available: mode == "path" && minimal_html.is_file(),
     };
     (StatusCode::OK, Json(response)).into_response()
+}
+
+fn validate_workout_request(request: &extended_search::SearchRequest) -> Result<(), String> {
+    if request.layouts.is_empty() || request.layouts.len() > 2_000 {
+        return Err("Tetris Workout requires between 1 and 2,000 target layouts.".into());
+    }
+    if request.kinds.is_empty() || request.kinds.iter().any(|kind| !matches!(kind.as_str(), "b2b" | "iQuad" | "combo")) {
+        return Err("At least one valid Tetris Workout kind is required (b2b, iQuad, combo).".into());
+    }
+    for (layout_index, layout) in request.layouts.iter().enumerate() {
+        if layout.initial_rows.len() > 23 || layout.initial_rows.iter().any(|row| {
+            row.chars().count() != 10 || row.chars().any(|cell| !matches!(cell.to_ascii_uppercase(), '.'|'X'|'#'|'I'|'O'|'T'|'S'|'Z'|'L'|'J'))
+        }) {
+            return Err(format!("Layout {} has an invalid 10×23 initial field.", layout_index + 1));
+        }
+        if layout.placements.is_empty() || layout.placements.len() > 10 {
+            return Err(format!("Layout {} must contain 1–10 target placements.", layout_index + 1));
+        }
+        for placement in &layout.placements {
+            let piece = placement.piece_type.chars().next().unwrap_or(' ').to_ascii_uppercase();
+            if placement.piece_type.chars().count() != 1 || !matches!(piece, 'I'|'O'|'T'|'S'|'Z'|'L'|'J') {
+                return Err(format!("Layout {} contains an invalid target piece type.", layout_index + 1));
+            }
+            if placement.cells.len() != 4 || placement.cells.iter().any(|[x, y]| !(0..10).contains(x) || !(0..64).contains(y)) {
+                return Err(format!("Layout {} contains an invalid target placement geometry.", layout_index + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn workout_start(
+    State(state): State<AppState>,
+    Json(request): Json<extended_search::SearchRequest>,
+) -> impl IntoResponse {
+    if let Err(message) = validate_workout_request(&request) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": message}))).into_response();
+    }
+    // Keep the most recent jobs only; result batches can contain full movement paths.
+    let job_id = Uuid::new_v4().to_string();
+    let job = Arc::new(WorkoutJob::new(request.layouts.len()));
+    if let Ok(mut jobs) = state.workout_jobs.lock() {
+        if jobs.len() >= 8 {
+            let removable = jobs.iter().find_map(|(id, candidate)| candidate.done.load(Ordering::Relaxed).then_some(id.clone()));
+            if let Some(id) = removable { jobs.remove(&id); }
+        }
+        jobs.insert(job_id.clone(), job.clone());
+    } else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"Could not create the Tetris Workout job."}))).into_response();
+    }
+
+    let layouts = job.total;
+    let kinds = request.kinds.clone();
+    let node_limit = request.node_limit;
+    let queue_enabled = request.queue_check_config.is_some();
+    push_log(&state.logs, format!(
+        "Tetris Workout native search accepted: job={}, layouts={}, kinds={:?}, node_limit={}, queue_constraints={}",
+        job_id, layouts, kinds, node_limit, queue_enabled
+    ));
+
+    let job_for_task = job.clone();
+    tokio::task::spawn_blocking(move || {
+        let cancel_token = job_for_task.cancelled.clone();
+        let progress_job = job_for_task.clone();
+        let nodes_job = job_for_task.clone();
+        let stats = extended_search::run_search(
+            request,
+            &cancel_token,
+            move |completion| {
+                if completion.incomplete && !completion.cancelled {
+                    progress_job.incomplete.fetch_add(1, Ordering::Relaxed);
+                }
+                progress_job.found_count.fetch_add(completion.results.len(), Ordering::Relaxed);
+                if let Ok(mut results) = progress_job.results.lock() {
+                    results.extend(completion.results);
+                }
+                // Increment only after the layout's result batch is safely available to polling clients.
+                progress_job.processed.fetch_add(1, Ordering::Relaxed);
+            },
+            move |delta| {
+                nodes_job.nodes.fetch_add(delta, Ordering::Relaxed);
+            },
+        );
+        job_for_task.processed.store(stats.processed, Ordering::Relaxed);
+        job_for_task.nodes.store(stats.nodes, Ordering::Relaxed);
+        job_for_task.incomplete.store(stats.incomplete, Ordering::Relaxed);
+        job_for_task.found_count.store(stats.found_count, Ordering::Relaxed);
+        job_for_task.timed_out.store(stats.timed_out, Ordering::Relaxed);
+        if let Ok(mut saved) = job_for_task.stats.lock() { *saved = stats; }
+        job_for_task.done.store(true, Ordering::Release);
+    });
+
+    (StatusCode::ACCEPTED, Json(json!({
+        "jobId": job_id,
+        "total": layouts,
+        "nodeLimit": node_limit,
+        "queueConstraints": queue_enabled
+    }))).into_response()
+}
+
+async fn workout_status(
+    State(state): State<AppState>,
+    Query(query): Query<WorkoutStatusQuery>,
+) -> impl IntoResponse {
+    let job = state.workout_jobs.lock().ok().and_then(|jobs| jobs.get(&query.job_id).cloned());
+    let Some(job) = job else {
+        return (StatusCode::NOT_FOUND, Json(json!({"error":"Unknown Tetris Workout job ID."}))).into_response();
+    };
+    const RESULT_BATCH: usize = 48;
+    let (results, result_count, next_offset) = if let Ok(results) = job.results.lock() {
+        let start = query.result_offset.min(results.len());
+        let end = (start + RESULT_BATCH).min(results.len());
+        (results[start..end].to_vec(), results.len(), end)
+    } else {
+        (Vec::new(), 0, 0)
+    };
+    let is_done = job.done.load(Ordering::Acquire);
+    let stats = job.stats.lock().ok().map(|value| value.clone()).unwrap_or_default();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "jobId": query.job_id,
+            "done": is_done,
+            "processed": job.processed.load(Ordering::Relaxed),
+            "total": job.total,
+            "nodes": job.nodes.load(Ordering::Relaxed),
+            "incomplete": job.incomplete.load(Ordering::Relaxed),
+            "foundCount": job.found_count.load(Ordering::Relaxed),
+            "timedOut": job.timed_out.load(Ordering::Relaxed),
+            "cancelled": job.cancelled.load(Ordering::Relaxed),
+            "elapsedMs": if is_done { stats.elapsed_ms } else { job.started.elapsed().as_millis() },
+            "reachabilityCacheHits": stats.reachability_cache_hits,
+            "reachabilityCacheMisses": stats.reachability_cache_misses,
+            "reachabilityCacheEntries": stats.reachability_cache_entries,
+            "placementIndexBuilds": stats.placement_index_builds,
+            "resultCount": result_count,
+            "nextResultOffset": next_offset,
+            "results": results
+        })),
+    ).into_response()
+}
+
+async fn workout_cancel(
+    State(state): State<AppState>,
+    Form(form): Form<WorkoutCancelForm>,
+) -> Json<Value> {
+    let found = state.workout_jobs.lock().ok().and_then(|jobs| jobs.get(&form.job_id).cloned());
+    if let Some(job) = found {
+        if !job.done.load(Ordering::Acquire) {
+            job.cancelled.store(true, Ordering::Relaxed);
+            return Json(json!({"cancelled":true,"jobId":form.job_id}));
+        }
+    }
+    Json(json!({"cancelled":false,"jobId":form.job_id}))
 }
 
 fn valid_id(value: &str) -> bool {

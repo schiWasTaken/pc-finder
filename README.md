@@ -1,6 +1,6 @@
 # PC Finder
 
-PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend remains a single HTML application; a small local Rust server serves it and performs the first-stage Path and Probability searches. Extended B2B, Combo, and Quad End analysis remains in the browser through the Tetris Workout worker.
+PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend remains a single HTML application; a small local Rust server serves it and performs the first-stage Path and Probability searches as well as the second-stage Tetris Workout B2B, Combo, and Quad End search. The extended search uses native Rust SRS+ reachability and Rayon to search independent target layouts in parallel.
 
 > **Rust backend prototype:** this is an experimental replacement, not yet a verified release. The Java/Solution Finder runtime has been removed from this package, but the Rust solver is not yet a complete or numerically verified replacement. Run the Rust tests and compare the reference corpus before relying on its results. See [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md).
 
@@ -11,7 +11,7 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 - Calculate a queue-pattern PC success percentage and prefix tree.
 - Model current piece, initial hold, ordinary hold use, known queue pieces, and 7-bag-generated patterns.
 - Inspect Path results as Fumen, grouped by whether a line clear occurs during the construction sequence.
-- Run B2B, Combo, and Quad End target-layout checks with the existing Tetris Workout worker.
+- Run B2B, Combo, and Quad End target-layout checks with the native Rust Tetris Workout-compatible search engine.
 - Apply known piece, hold, queue, and bag constraints automatically during extended placement-order search whenever those inputs are available; no separate queue-exclusion toggle is needed.
 - Skip chronological queue checking when no current, queue, or hold piece is known; used-piece history still constrains the available bag.
 - Save and restore board profiles.
@@ -22,7 +22,7 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 
 - Stable Rust toolchain and Cargo, installed with [rustup](https://rustup.rs/).
 - A modern browser.
-- Internet access for the frontend's runtime-loaded Tetris Workout and JavaScript Fumen modules.
+- Internet access for the frontend's runtime-loaded JavaScript Fumen module. Tetris Workout reachability is implemented in the local Rust backend and no longer loads its JavaScript modules at runtime.
 
 Java and PowerShell are not required. The backend is written in Rust and binds only to `127.0.0.1:8765`.
 
@@ -109,7 +109,9 @@ The Rust Probability implementation tests each distinct generated queue prefix w
 
 ### Reachability rules
 
-The backend uses Bitris 0.3.0 with SRS movement rules. Bitris documents that its SRS kick table does not support 180-degree rotation. Therefore, this backend does not reproduce Solution Finder's `Softdrop180` mode or Tetris Workout's SRS+ 180-degree behavior. The frontend's extended Tetris Workout checks still use their own runtime-loaded worker implementation and are not replaced by Bitris.
+The Path and Probability backend uses Bitris with its SRS movement rules. Bitris does not provide the 180-degree rotation rules needed by Tetris Workout, so the extended-search module implements its own SRS+ 90°/180° movement generator, including the Tetris Workout kick tables and spin classification. The native extended search uses 10×40 boards, BFS reachability from spawn, T-spin 3-corner classification (including fin-kick handling), and immobility-based All-Spin classification for other pieces. It also reconstructs the movement path for each target placement.
+
+The extended search runs separate target layouts with Rayon. Reachability results are shared by occupancy-board/piece-type key, and queue/hold prefix feasibility is shared across layouts when chronological input constraints are known. The first-stage Path/Probability movement engine remains separate and still uses Bitris.
 
 ### Safety limits
 
@@ -126,21 +128,22 @@ When a cap is reached, the backend prints a warning; the result must be treated 
 
 ## Architecture
 
-- `index.html` — existing browser UI, board editor, result renderer, Fumen integration, and Tetris Workout worker.
-- `rust-backend/src/main.rs` — cross-platform loopback HTTP server, profile storage, output storage, request cancellation, and launcher integration.
+- `index.html` — browser UI, board editor, Fumen layout extraction, result renderer, previews, and Fumen integration.
+- `rust-backend/src/main.rs` — cross-platform loopback HTTP server, profile/output storage, first-stage solver routes, and native Tetris Workout job start/status/cancel routes.
 - `rust-backend/src/solver.rs` — Fumen input parsing, queue-pattern expansion, geometry-first Path packing, build-up/reachability validation, Probability search, and Fumen export.
+- `rust-backend/src/extended_search.rs` — native Tetris Workout-compatible 10×40 SRS+ reachability, spin classification, queue/hold order feasibility, B2B/Combo/Quad End DFS, Rayon layout parallelism, and movement-path reconstruction.
 - `rust-backend/Cargo.toml` — Rust dependencies, including Bitris 0.3.0 fetched from its upstream Git repository and Fumen 0.1.2 from crates.io.
 - `start.bat` / `start.sh` — native Windows and Unix-like launchers.
 
 The backend retains the frontend's API routes: `/api/config`, `/api/profiles`, `/api/setup`, `/api/run`, `/api/cancel`, `/api/output`, and `/api/open-output`. The Rust server serves `index.html` directly from the application directory. User profiles and run outputs are stored in the operating system's application-data directory rather than beside the executable.
 
-Tetris Workout modules and the browser-side `tetris-fumen` module are still loaded from their upstream runtime hosts. An internet connection is therefore needed for those frontend features. The Rust `fumen` crate is used by the backend for parsing and Path Fumen export.
+Only the browser-side `tetris-fumen` module remains loaded from an upstream runtime host. The extended Tetris Workout search itself runs locally in Rust; it no longer fetches upstream JavaScript modules or starts a browser Worker. The Rust `fumen` crate is used by the backend for parsing and Path Fumen export.
 
 ## Development notes
 
 Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified. [PERFORMANCE-NOTES.md](PERFORMANCE-NOTES.md) records the hot-path optimizations and current regression targets.
 
-Performance work targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The extended-search worker now avoids per-node async recursion, shares queue-prefix checks across layouts, uses occupancy-only memo/cache keys, and reuses per-state scratch buffers; see [EXTENDED-SEARCH-OPTIMIZATION.md](EXTENDED-SEARCH-OPTIMIZATION.md). The next major compatibility task remains differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
+Performance work targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The second layer has now moved from a single browser Worker into native Rust and uses Rayon to process independent layouts concurrently; see [EXTENDED-SEARCH-OPTIMIZATION.md](EXTENDED-SEARCH-OPTIMIZATION.md). The native Tetris Workout port needs differential testing against the previous JavaScript worker on the 250-layout regression set, including result counts, spin classification, reconstructed movement paths, and queue/hold-constrained orders. Path and Probability still need their own Java-reference differential testing.
 
 ## Troubleshooting
 
@@ -148,7 +151,7 @@ Performance work targets the default `*p7, *p3` workload: direct integer hold-or
 - **Cargo is not found:** install stable Rust with rustup, restart the terminal, and check `cargo --version`.
 - **Bitris cannot be resolved:** make sure the machine can access `https://github.com/knewjade/bitris`; Bitris is a Git dependency, not a crates.io package. The manifest fetches its `main` branch and Cargo records the resolved commit in `Cargo.lock`.
 - **The port is already in use:** close any previous PC Finder backend process before launching another instance.
-- **Fumen or extended searches fail to load:** check internet access to the Fumen and Tetris Workout runtime hosts, then reload the browser.
+- **Fumen decoding fails to load:** check internet access to the JavaScript Fumen module host, then reload the browser. Tetris Workout reachability no longer depends on an external runtime host.
 - **A search reports a safety-limit warning:** narrow the input pattern, lower the search depth if applicable, or treat the results as partial.
 - **A result differs from the old Java version:** consult the compatibility notes; exact Java/Rust solver parity is not yet established.
 
@@ -156,7 +159,7 @@ Performance work targets the default `*p7, *p3` workload: direct integer hold-or
 
 The root [MIT License](LICENSE) applies to original PC Finder code only. Rust and frontend dependencies retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
-The Tetris Workout modules are loaded from the upstream public deployment and are not bundled here. No license file was visible in that repository when this documentation was reviewed. Public availability does not itself grant redistribution rights; obtain clarification from the maintainer before redistributing those modules or bundling them into an offline package.
+The upstream Tetris Workout JavaScript modules are not bundled or downloaded by this version. `extended_search.rs` is a native implementation of the movement, spin, reachability, and target-order behavior used for compatibility; it does not redistribute the upstream JavaScript source. The upstream repository's license status should be checked separately before redistributing any of its original assets or code.
 
 
 ### B2B and extended-search behavior

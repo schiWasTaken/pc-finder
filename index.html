@@ -481,11 +481,9 @@
       evaluationSeen: new Set(),
       evaluationAttempted: new Set(),
       evaluationDiagnosticSeen: new Set(),
-      targetWorker: null,
-      targetWorkerBlobUrl: null,
+      targetSearchJobId: null,
       targetSearchRunId: null,
       targetSearchCancelled: false,
-      tetrisWorkoutLoadPromise: null,
       visibleLimit: 12,
       busy: false,
       hasResults: false,
@@ -1436,7 +1434,7 @@
     function setBusy(busy, mode='') {
       state.busy = busy;
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
-      const searching = busy || extendedRunning || !!state.targetWorker;
+      const searching = busy || extendedRunning || !!state.targetSearchJobId;
       $('abortSearchButton').classList.toggle('hidden', !searching);
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
@@ -1454,7 +1452,7 @@
       const patternOk = !!state.lastPattern;
       const fumenOk = !!$('fumenCodeInput').value.trim();
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''));
-      const searching = state.busy || extendedRunning || !!state.targetWorker;
+      const searching = state.busy || extendedRunning || !!state.targetSearchJobId;
       $('pathButton').disabled = !searching && (!patternOk || !fumenOk || !state.configured);
     }
 
@@ -1691,36 +1689,6 @@
       }
     }
 
-    const TETRIS_WORKOUT_CORE_FILES = ['pieces.js','board.js','srs.js','spin.js','search.js'];
-    const TETRIS_WORKOUT_BASE_URL = 'https://andrewemets.github.io/TetrisWorkout/js/';
-
-    async function loadTetrisWorkoutEngine() {
-      if (window.TW?.Search?.search && Array.isArray(window.TW.sources)) return window.TW;
-      if (state.tetrisWorkoutLoadPromise) return state.tetrisWorkoutLoadPromise;
-      state.tetrisWorkoutLoadPromise = (async () => {
-        for (const file of TETRIS_WORKOUT_CORE_FILES) {
-          const src = `${TETRIS_WORKOUT_BASE_URL}${file}?pcfinder=20261130`;
-          await new Promise((resolve, reject) => {
-            const existing = [...document.scripts].find(script => script.src === src);
-            if (existing?.dataset.loaded === 'true') { resolve(); return; }
-            const script = existing || document.createElement('script');
-            script.src = src;
-            script.async = false;
-            script.dataset.pcfTetrisWorkout = 'true';
-            script.onload = () => { script.dataset.loaded = 'true'; resolve(); };
-            script.onerror = () => { if (script.parentNode) script.parentNode.removeChild(script); reject(new Error(`Could not load Tetris Workout core module ${file} from ${src}. Check your internet connection or the upstream project URL.`)); };
-            if (!existing) document.head.appendChild(script);
-          });
-        }
-        if (!window.TW?.Search?.search || !window.TW?.Board || !window.TW?.Pieces || !window.TW?.SRS?.tryRotate || !window.TW?.Spin?.detect || !Array.isArray(window.TW.sources) || window.TW.sources.length < 5) {
-          throw new Error('Tetris Workout loaded, but its expected Board / Pieces / Search API was not found.');
-        }
-        return window.TW;
-      })();
-      try { return await state.tetrisWorkoutLoadPromise; }
-      catch (error) { state.tetrisWorkoutLoadPromise = null; throw error; }
-    }
-
     function extractTargetLayoutForTetrisWorkout(code) {
       if (!editorCodecReady || !code) throw new Error('Fumen decoder is unavailable.');
       const pages = window.PCFinderFumenCodec.decoder.decode(code);
@@ -1760,445 +1728,6 @@
       return {code, initialRows, placements, signature:staticPlacementSignature(code)};
     }
 
-    function buildTetrisWorkoutWorkerSource(moduleSources, queueCheckerSource) {
-      const modules = moduleSources.map(source => `(${source})(TW);`).join('\n');
-      return `
-        self.TW = { sources:[], module: function(fn) { fn(TW); } };
-        const TW = self.TW;
-        ${modules}
-        let cancelled = false;
-        const delay = () => new Promise(resolve => setTimeout(resolve, 0));
-        const idType = TW.Pieces.ID_TYPE;
-        const typeId = TW.Pieces.TYPE_ID;
-        const stackId = TW.Pieces.STACK_ID;
-        const width = TW.Board.W;
-        const height = TW.Board.H;
-        const queueOrderCanBuild = ${queueCheckerSource};
-
-        function boardKey(board) {
-          // Only occupancy affects SRS reachability, collision, and spin
-          // classification; the color/type stored in an occupied cell does
-          // not. Pack eight cells per character so the same geometry shares
-          // cache/memo entries even when it was built with different piece
-          // colors. A 10x24 board becomes a 30-character key instead of 240.
-          const cells = board.cells;
-          let key = '';
-          for (let base=0; base<cells.length; base+=8) {
-            let packed = 0;
-            const end = Math.min(base + 8, cells.length);
-            for (let index=base; index<end; index++) {
-              if (cells[index] !== 0) packed |= 1 << (index - base);
-            }
-            key += String.fromCharCode(packed);
-          }
-          return key;
-        }
-        function cellsKey(cells) {
-          // Four board-cell indices fit into four 9-bit lanes (Board.H is below
-          // 512). A numeric canonical key avoids allocating coordinate strings
-          // and sorting arrays in the innermost placement-matching loop.
-          let a = cells[0][1] * width + cells[0][0];
-          let b = cells[1][1] * width + cells[1][0];
-          let c = cells[2][1] * width + cells[2][0];
-          let d = cells[3][1] * width + cells[3][0];
-          let t;
-          if (a > b) { t=a; a=b; b=t; }
-          if (c > d) { t=c; c=d; d=t; }
-          if (a > c) { t=a; a=c; c=t; }
-          if (b > d) { t=b; b=d; d=t; }
-          if (b > c) { t=b; b=c; c=t; }
-          return a + b * 512 + c * 262144 + d * 134217728;
-        }
-        function cellsKey4(a, b, c, d) {
-          let t;
-          if (a > b) { t=a; a=b; b=t; }
-          if (c > d) { t=c; c=d; d=t; }
-          if (a > c) { t=a; a=c; c=t; }
-          if (b > d) { t=b; b=d; d=t; }
-          if (b > c) { t=b; b=c; c=t; }
-          return a + b * 512 + c * 262144 + d * 134217728;
-        }
-        function encodeOrigins(origins) {
-          let encoded = '';
-          for (let i=0; i<origins.length; i++) encoded += String.fromCharCode((origins[i] ?? -1) + 2);
-          return encoded;
-        }
-        // Search.search can return many reachable placements. Index them once
-        // by occupied-cell geometry so every target lookup is O(1), while
-        // retaining all rotational/spin variants for the same four cells.
-        const placementIndexCache = new WeakMap();
-        let placementIndexBuilds = 0;
-        function placementsByCells(result) {
-          let index = placementIndexCache.get(result);
-          if (index) return index;
-          placementIndexBuilds++;
-          index = new Map();
-          for (const placement of result.placements || []) {
-            const key = cellsKey(TW.Pieces.cellsOf(placement));
-            let matches = index.get(key);
-            if (!matches) index.set(key, matches = []);
-            matches.push(placement);
-          }
-          placementIndexCache.set(result, index);
-          return index;
-        }
-        function makeBoard(layout) {
-          const board = new TW.Board();
-          for (let fy=0; fy<layout.initialRows.length; fy++) {
-            const row = layout.initialRows[fy] || '';
-            for (let x=0; x<width; x++) {
-              const ch = (row[x] || '.').toUpperCase();
-              if (typeId[ch]) board.set(x, height - 1 - fy, typeId[ch]);
-              else if (ch === 'X' || ch === '#') board.set(x, height - 1 - fy, stackId);
-            }
-          }
-          return board;
-        }
-        function initialOrigins() {
-          return Array.from({length:height}, (_, fy) => fy < 23 ? fy : null);
-        }
-        function frameFor(board, piece, targetType, lines, spin, path, allClear, targetIndex) {
-          const fieldRows = [];
-          for (let fy=0; fy<23; fy++) {
-            const row = [];
-            for (let x=0; x<width; x++) {
-              const value = board.get(x, height - 1 - fy);
-              row.push(value === stackId ? 'X' : (idType[value] || ''));
-            }
-            fieldRows.push(row);
-          }
-          // Search placements are matched against a specific Fumen target
-          // placement. Use that authoritative piece type instead of relying
-          // on an implementation detail of TW's reachable-placement object.
-          const cells = TW.Pieces.cellsOf(piece).map(([x,y]) => [x, height - 1 - y]);
-          return {type:targetType, targetIndex, lines, spin:spin || 'none', path:path || [], allClear:!!allClear, fieldRows, cells};
-        }
-        // PC Finder's B2B-preserve filter follows the Java continuous-cover
-        // rule: every line clear in the sequence must be difficult. For the
-        // requested TETR.IO All-Spin variant, a quad or any spin clear qualifies.
-        // A Perfect Clear by itself does not qualify an ordinary clear.
-        function difficultClear(lines, spin) {
-          return lines > 0 && (lines === 4 || spin !== 'none');
-        }
-        function updateOrigins(origins, fullRows) {
-          if (!fullRows.length) return origins;
-          const clearedFumenRows = new Set(fullRows.map(y => height - 1 - y));
-          const next = origins.filter((_, fy) => !clearedFumenRows.has(fy));
-          let nextOrigin = 23;
-          for (const value of origins) if (Number.isInteger(value) && value >= nextOrigin) nextOrigin = value + 1;
-          while (next.length < height) next.push(nextOrigin++);
-          return next;
-        }
-        // Keep explored steps lightweight. Rendering field rows and recovering
-        // a movement path is only needed for a completed result, not for every
-        // candidate edge visited by the DFS.
-        function materializeSteps(steps) {
-          return steps.map(step => frameFor(
-            step.board, step.placement, step.targetType, step.lines, step.spin,
-            step.searchResult.pathTo(step.placement) || [], step.allClear, step.targetIndex
-          ));
-        }
-
-        async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress, queueCheckConfig, sharedReachability) {
-          const board = makeBoard(layout);
-          const pieces = layout.placements || [];
-          const count = pieces.length;
-          if (!count || count > 10) return {nodes:0, complete:true, reason:'unsupported placement count'};
-          const allMask = (1 << count) - 1;
-          const seenSimple = new Set();
-          // Combo may need several distinct prefixes that converge on the
-          // same geometric state. Retain only as many histories per state as
-          // the result limit; the former full order string disabled memoization
-          // and expanded nearly every permutation independently.
-          const seenComboPrefixes = new Map();
-          const queueOrderCache = sharedReachability?.queueOrders || new Map();
-          // These scratch arrays are only used while constructing one state's
-          // options. That phase finishes before recursing, so every DFS depth
-          // can safely reuse the same buffers instead of allocating per node.
-          const visitSearchResultsScratch = new Array(7);
-          const originToCurrentScratch = new Int8Array(24);
-          // Reachability depends only on (board, piece type), not on the target
-          // layout or the B2B/Combo/Quad-End history. Reuse those expensive SRS
-          // searches across all 250 layouts instead of rebuilding them per layout.
-          const reachability = sharedReachability?.map || new Map();
-          // Reuse more (board, piece type) SRS queries across the 250 target
-          // layouts before evicting older results. This trades bounded memory
-          // for fewer expensive repeated reachability searches.
-          const maxSharedReachabilityEntries = 32768;
-          const found = {combo:[]};
-          const comboLimit = 8;
-          const comboSeen = new Set();
-          let nodes = 0, capped = false, timedOut = false;
-          const wantB2B = requestedKinds.includes('b2b');
-          const wantQuad = requestedKinds.includes('iQuad');
-          const wantCombo = requestedKinds.includes('combo');
-          function getSearch(currentBoard, type, boardSignature) {
-            const key = boardSignature + ':' + type;
-            let result = reachability.get(key);
-            if (result) {
-              if (sharedReachability) sharedReachability.hits++;
-              // Refresh the entry in this bounded LRU-style cache.
-              reachability.delete(key);
-              reachability.set(key, result);
-              return result;
-            }
-            if (sharedReachability) sharedReachability.misses++;
-            result = TW.Search.search(currentBoard, type);
-            reachability.set(key, result);
-            // Bound memory on unusually large searches. Recently used keys are
-            // refreshed above, so the oldest entry is the least recently used.
-            if (reachability.size > maxSharedReachabilityEntries) {
-              const oldest = reachability.keys().next().value;
-              if (oldest !== undefined) reachability.delete(oldest);
-            }
-            return result;
-          }
-          function isDone() {
-            return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad) && (!wantCombo || found.combo.length >= comboLimit);
-          }
-
-          // Synchronous recursive DFS with cooperative yields only every 256
-          // visited states. The previous async recursion awaited every child,
-          // allocating a Promise/continuation per node even though only periodic
-          // UI/cancellation yields are needed inside the worker.
-          function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult, comboStarted, comboValid, comboOrderCode, queueOrder) {
-            if (cancelled) return true;
-            if (performance.now() >= deadline) { timedOut = true; return true; }
-            // Quad End is a terminal-order condition: two different lock
-            // orders can converge to the same empty board, while only one has
-            // an I-piece quad as its final placement. Preserve that distinction.
-            const lastStep = steps[steps.length - 1];
-            const quadTerminalKey = wantQuad && remainingMask === 0
-              ? '|quad-last:' + (lastStep && lastStep.type === 'I' && lastStep.lines === 4 && lastStep.allClear ? 'yes' : 'no')
-              : '';
-            const queueOrderKey = queueCheckConfig ? '|queue:' + queueOrder : '';
-            const currentBoardSignature = boardKey(currentBoard);
-            const originKey = encodeOrigins(origins);
-            const stateKey = currentBoardSignature + originKey + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + (hasDifficult ? '1':'0') + (comboStarted ? '1':'0') + (comboValid ? '1':'0') + quadTerminalKey + queueOrderKey;
-
-            if (queueCheckConfig && queueOrder.length) {
-              let feasible = queueOrderCache.get(queueOrder);
-              if (feasible === undefined) {
-                feasible = queueOrderCanBuild(queueOrder, queueCheckConfig);
-                queueOrderCache.set(queueOrder, feasible);
-                if (sharedReachability && queueOrderCache.size > 16384) {
-                  const oldest = queueOrderCache.keys().next().value;
-                  if (oldest !== undefined) queueOrderCache.delete(oldest);
-                }
-              } else if (sharedReachability) {
-                // Refresh LRU position for common prefixes across layouts.
-                queueOrderCache.delete(queueOrder);
-                queueOrderCache.set(queueOrder, feasible);
-              }
-              if (!feasible) return false;
-            }
-
-            const keepComboHistory = wantCombo && found.combo.length < comboLimit && !(comboStarted && !comboValid);
-            if (keepComboHistory) {
-              let prefixes = seenComboPrefixes.get(stateKey);
-              if (!prefixes) seenComboPrefixes.set(stateKey, prefixes = new Set());
-              if (prefixes.has(comboOrderCode) || prefixes.size >= comboLimit) return false;
-              prefixes.add(comboOrderCode);
-            } else {
-              if (seenSimple.has(stateKey)) return false;
-              seenSimple.add(stateKey);
-            }
-
-            nodes++;
-            if (nodes > perLayoutLimit) { capped = true; return true; }
-
-            const continueVisit = () => {
-              let remainingI = false;
-              if (wantQuad && !found.iQuad) {
-                for (let i=0; i<count; i++) if ((remainingMask & (1 << i)) && pieces[i].type === 'I') { remainingI = true; break; }
-              }
-              const b2bStillPossible = !wantB2B || !!found.b2b || b2bStillValid;
-              const quadStillPossible = !wantQuad || !!found.iQuad || remainingI;
-              const comboStillPossible = !wantCombo || found.combo.length >= comboLimit || !(comboStarted && !comboValid);
-              if (!b2bStillPossible && !quadStillPossible && !comboStillPossible) return false;
-
-              if (remainingMask === 0) {
-                if (!currentBoard.isEmpty()) return false;
-                // The complete queue prefix was already checked at visit entry;
-                // do not run the same queue/hold feasibility DP a second time.
-                if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = materializeSteps(steps);
-                const last = steps[steps.length - 1];
-                if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4) found.iQuad = materializeSteps(steps);
-                if (wantCombo && comboStarted && comboValid) {
-                  // The target-index sequence is encoded numerically already;
-                  // use it instead of allocating a comma-separated string.
-                  if (!comboSeen.has(comboOrderCode) && found.combo.length < comboLimit) {
-                    comboSeen.add(comboOrderCode);
-                    found.combo.push(materializeSteps(steps));
-                  }
-                }
-                return isDone();
-              }
-
-              const options = [];
-              const visitSearchResults = visitSearchResultsScratch;
-              visitSearchResults.fill(undefined);
-              const originToCurrent = originToCurrentScratch;
-              originToCurrent.fill(-1);
-              for (let fy=0; fy<origins.length; fy++) {
-                const originalY = origins[fy];
-                if (Number.isInteger(originalY) && originalY >= 0 && originalY < originToCurrent.length) originToCurrent[originalY] = fy;
-              }
-              for (let i=0; i<count; i++) {
-                const bit = 1 << i;
-                if (!(remainingMask & bit)) continue;
-                const target = pieces[i];
-                const targetCells = target.cells;
-                const x0 = targetCells[0][0], fy0 = originToCurrent[targetCells[0][1]];
-                const x1 = targetCells[1][0], fy1 = originToCurrent[targetCells[1][1]];
-                const x2 = targetCells[2][0], fy2 = originToCurrent[targetCells[2][1]];
-                const x3 = targetCells[3][0], fy3 = originToCurrent[targetCells[3][1]];
-                if (fy0 < 0 || fy1 < 0 || fy2 < 0 || fy3 < 0) continue;
-                const y0 = height - 1 - fy0, y1 = height - 1 - fy1;
-                const y2 = height - 1 - fy2, y3 = height - 1 - fy3;
-                if (currentBoard.blocked(x0,y0) || currentBoard.blocked(x1,y1) || currentBoard.blocked(x2,y2) || currentBoard.blocked(x3,y3)) continue;
-                const wantedKey = cellsKey4(y0 * width + x0, y1 * width + x1, y2 * width + x2, y3 * width + x3);
-                const typeIndex = typeId[target.type] - 1;
-                let result = visitSearchResults[typeIndex];
-                if (!result) {
-                  result = getSearch(currentBoard, target.type, currentBoardSignature);
-                  visitSearchResults[typeIndex] = result;
-                }
-                const matchingPlacements = placementsByCells(result).get(wantedKey) || [];
-                for (const placement of matchingPlacements) {
-                  const nextBoard = currentBoard.clone();
-                  nextBoard.place(placement);
-                  const fullRows = nextBoard.fullRows();
-                  const lines = nextBoard.clearLines();
-                  const allClear = nextBoard.isEmpty();
-                  const isDifficult = difficultClear(lines, placement.spin || 'none');
-                  const nextB2BValid = b2bStillValid && (lines === 0 || isDifficult);
-                  const nextOrigins = updateOrigins(origins, fullRows);
-                  const bottomY = Math.max(y0, y1, y2, y3);
-                  const quadFinish = wantQuad && remainingMask === bit && target.type === 'I' && lines === 4 && allClear;
-                  const ordinaryComboClear = wantCombo && lines > 0 && !isDifficult ? 1000 : 0;
-                  const difficultyScore = wantCombo && !wantB2B ? (isDifficult ? 1 : 0) : (isDifficult ? 20 : 0);
-                  const score = (quadFinish ? 10000 : 0) + ordinaryComboClear + difficultyScore + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
-                  const nextComboStarted = comboStarted || lines > 0;
-                  const nextComboValid = comboValid && !(comboStarted && lines === 0);
-                  const step = {board:currentBoard, placement, searchResult:result, targetType:target.type, targetIndex:i, type:target.type, lines, spin:placement.spin || 'none', allClear};
-                  options.push({index:i, board:nextBoard, origins:nextOrigins, step, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, comboStarted:nextComboStarted, comboValid:nextComboValid, score});
-                }
-              }
-              options.sort((a,b) => b.score - a.score);
-
-              function exploreOptions(startIndex) {
-                for (let optionIndex=startIndex; optionIndex<options.length; optionIndex++) {
-                  const option = options[optionIndex];
-                  steps.push(option.step);
-                  const nextComboOrderCode = comboOrderCode * 11 + option.index;
-                  const nextQueueOrder = queueCheckConfig ? queueOrder + option.step.type : '';
-                  const childResult = visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult, option.comboStarted, option.comboValid, nextComboOrderCode, nextQueueOrder);
-                  if (childResult && typeof childResult.then === 'function') {
-                    return childResult.then(stop => {
-                      steps.pop();
-                      if (stop || isDone()) return true;
-                      if (cancelled || timedOut || capped) return true;
-                      return exploreOptions(optionIndex + 1);
-                    });
-                  }
-                  steps.pop();
-                  if (childResult || isDone()) return true;
-                  if (cancelled || timedOut || capped) return true;
-                }
-                return false;
-              }
-              return exploreOptions(0);
-            };
-
-            if ((nodes & 255) === 0) {
-              return delay().then(() => {
-                if (cancelled) return true;
-                if (performance.now() >= deadline) { timedOut = true; return true; }
-                if (onProgress) onProgress(nodes);
-                return continueVisit();
-              });
-            }
-            return continueVisit();
-          }
-
-          await visit(board, initialOrigins(), allMask, [], true, false, false, true, 0, '');
-          return {
-            nodes, complete:!capped && !timedOut && !cancelled,
-            capped, timedOut, cancelled,
-            b2b:found.b2b || null,
-            iQuad:found.iQuad || null,
-            combo:found.combo
-          };
-        }
-
-        async function runSearch(message) {
-          const started = performance.now();
-          const budgetMs = Math.max(1000, Math.min(100000, Number(message.budgetMs) || 100000));
-          const deadline = started + budgetMs;
-          const layouts = message.layouts || [];
-          const requestedKinds = message.kinds || [];
-          const nodeLimit = Math.max(100, Number(message.nodeLimit) || 6000);
-          let processed = 0, totalNodes = 0, incomplete = 0, foundCount = 0, timedOut = false;
-          const sharedReachability = {map:new Map(), queueOrders:new Map(), hits:0, misses:0};
-          self.postMessage({type:'progress', processed:0, total:layouts.length, nodes:0, elapsedMs:0, message:'Tetris Workout core ready; starting target-layout search.'});
-          for (let i=0; i<layouts.length; i++) {
-            if (cancelled) break;
-            if (performance.now() >= deadline) { timedOut = true; break; }
-            const layout = layouts[i];
-            try {
-              const reportActive = layoutNodes => self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes + layoutNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, activeLayout:i+1, layoutNodes});
-              const result = await solveLayout(layout, requestedKinds, deadline, nodeLimit, reportActive, message.queueCheckConfig || null, sharedReachability);
-              totalNodes += result.nodes;
-              if (result.b2b) {
-                foundCount++;
-                self.postMessage({type:'result', kind:'b2b', code:layout.code, steps:result.b2b, nodes:result.nodes});
-              }
-              if (result.iQuad) {
-                foundCount++;
-                self.postMessage({type:'result', kind:'iQuad', code:layout.code, steps:result.iQuad, nodes:result.nodes});
-              }
-              for (const comboSteps of result.combo) {
-                foundCount++;
-                self.postMessage({type:'result', kind:'combo', code:layout.code, steps:comboSteps, nodes:result.nodes});
-              }
-              if (!result.complete && !result.cancelled) incomplete++;
-              if (result.timedOut) timedOut = true;
-              processed++;
-            } catch (error) {
-              incomplete++;
-              self.postMessage({type:'layout-error', code:layout.code, message:error?.message || String(error)});
-              processed++;
-            }
-            self.postMessage({type:'progress', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount});
-            await delay();
-            if (timedOut || cancelled) break;
-          }
-          self.postMessage({type:'done', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, timedOut, cancelled,
-            reachabilityCacheHits:sharedReachability.hits, reachabilityCacheMisses:sharedReachability.misses, reachabilityCacheEntries:sharedReachability.map.size,
-            placementIndexBuilds});
-        }
-
-        self.onmessage = event => {
-          const message = event.data || {};
-          if (message.type === 'cancel') { cancelled = true; return; }
-          if (message.type === 'search') runSearch(message).catch(error => self.postMessage({type:'error', message:error?.stack || error?.message || String(error)}));
-        };
-        self.postMessage({type:'ready', api:{board:!!TW.Board, pieces:!!TW.Pieces, search:!!TW.Search}});
-      `;
-    }
-
-    async function createTetrisWorkoutWorker() {
-      const engine = await loadTetrisWorkoutEngine();
-      const modules = Array.isArray(engine.sources) ? engine.sources.slice(0, 5) : [];
-      if (modules.length !== 5) throw new Error(`Expected 5 Tetris Workout core modules, found ${modules.length}.`);
-      const blob = new Blob([buildTetrisWorkoutWorkerSource(modules, queueOrderCanBuild.toString())], {type:'text/javascript'});
-      const blobUrl = URL.createObjectURL(blob);
-      const worker = new Worker(blobUrl);
-      worker.__pcfBlobUrl = blobUrl;
-      return worker;
-    }
-
     function convertTetrisWorkoutFrames(frames) {
       return (frames || []).map(frame => {
         // Keep the worker's canonical top-level fields. The preview adapter
@@ -2234,10 +1763,8 @@
     async function runTetrisWorkoutSecondLayer(runId, kinds) {
       const sourceResults = state.parsed.unique?.results || [];
       if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from the Rust Path search first.');
-      // These are source target layouts, not reordered placement sequences.
-      // When known queue/hold information exists, the worker applies it while
-      // exploring placement orders so an incompatible first order cannot hide
-      // a later compatible B2B / Quad End order.
+      // The JS layer still decodes the source Fumen layouts. The expensive
+      // reachability + placement-order search now runs natively in the Rust backend.
       const sourceFilters = getActiveSolutionFilters();
       const selectedResults = sourceFilters.length ? sourceResults.filter(result => resultPassesFilters(result, sourceFilters)) : sourceResults;
       const layouts = [];
@@ -2257,135 +1784,127 @@
       }
       if (!layouts.length) throw new Error(`No usable Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
 
-      const TW = await loadTetrisWorkoutEngine();
-      if (state.targetSearchCancelled) return {cancelled:true, processed:0, total:layouts.length};
       const searchBudgetMs = 100000;
       const queueCheckConfig = buildQueueCheckConfig();
-      const worker = await createTetrisWorkoutWorker();
-      state.targetWorker = worker;
+      const needsOrderAlternatives = kinds.includes('b2b') || kinds.includes('iQuad');
+      const nodeLimit = queueCheckConfig ? 50000 : (needsOrderAlternatives ? 30000 : 6000);
+      state.targetSearchCancelled = false;
       state.targetSearchRunId = runId;
-      state.targetWorkerBlobUrl = worker.__pcfBlobUrl;
       state.evaluationStatus = {
         status:'running', totalCandidates:layouts.length, processedByKind:{}, checkedOrdersByKind:{},
-        kindStatus:Object.fromEntries(kinds.map(kind => [kind,'running'])), kindErrors:{}, results:{},
-        logs:[]
+        kindStatus:Object.fromEntries(kinds.map(kind => [kind,'running'])), kindErrors:{}, results:{}, logs:[]
       };
       $('abortSearchButton').classList.remove('hidden');
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
       $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Rust Path Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget. ${queueCheckConfig ? 'Known queue/hold constraints are applied automatically during order search.' : 'No queue/hold constraints are known; all target-piece orders are considered.'} Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification, with layouts searched in parallel. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget. ${queueCheckConfig ? 'Known queue/hold constraints are applied automatically during order search.' : 'No queue/hold constraints are known; all target-piece orders are considered.'} Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
-      if (TW?.Search?.search) $('consoleOutput').textContent += 'Tetris Workout Board/Pieces/Search APIs verified in the page context; worker bootstrap created from upstream core modules.\n';
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
 
-      const workerDone = new Promise((resolve, reject) => {
-        let ready = false;
-        let settled = false;
-        const settle = (error, value) => {
-          if (settled) return;
-          settled = true;
-          if (error) reject(error); else resolve(value);
-        };
-        worker.onmessage = event => {
-          const message = event.data || {};
-          if (message.type === 'ready') {
-            ready = true;
-            if (state.targetSearchCancelled) worker.postMessage({type:'cancel'});
-            const needsOrderAlternatives = kinds.includes('b2b') || kinds.includes('iQuad');
-            const nodeLimit = queueCheckConfig ? 50000 : (needsOrderAlternatives ? 30000 : 6000);
-            worker.postMessage({type:'search', layouts, kinds, budgetMs:searchBudgetMs, nodeLimit, queueCheckConfig});
-            return;
-          }
-          if (message.type === 'progress') {
-            const status = state.evaluationStatus || {};
-            status.processedByKind = Object.fromEntries(kinds.map(kind => [kind, message.processed || 0]));
-            status.checkedOrdersByKind = Object.fromEntries(kinds.map(kind => [kind, message.nodes || 0]));
-            status.totalCandidates = message.total || layouts.length;
-            status.currentKind = `Tetris Workout: ${message.processed || 0}/${message.total || layouts.length} target layouts${message.activeLayout ? ` · active ${message.activeLayout}${message.layoutNodes ? ` (${message.layoutNodes} states)` : ''}` : ''}`;
-            status.status = 'running';
-            state.evaluationStatus = status;
-            if (message.processed && (message.processed === message.total || message.processed % 10 === 0)) {
-              $('consoleOutput').textContent += `Tetris Workout progress: ${message.processed}/${message.total} layouts · ${Number(message.nodes||0).toLocaleString()} search states · ${(Number(message.elapsedMs||0)/1000).toFixed(1)}s · ${message.foundCount||0} verified setups · ${message.incomplete||0} incomplete layouts.\n`;
-              $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
-            }
-            updateTabs(); updateViewResultsButton();
-            if (state.evaluationKinds.includes(state.kind)) renderPathResults();
-            return;
-          }
-          if (message.type === 'layout-error') {
-            $('consoleOutput').textContent += `[Tetris Workout layout] ${message.code}: ${message.message}\n`;
-            return;
-          }
-          if (message.type === 'result') {
-            const steps = convertTetrisWorkoutFrames(message.steps || []);
-            const order = steps.map(step => step.type || step.operation.type).join(' → ');
-            const lines = steps.reduce((sum, step) => sum + step.__twLines, 0);
-            const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
-            const last = steps[steps.length - 1];
-            const verification = message.kind === 'b2b'
-              ? `B2B chain preserved · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
-              : message.kind === 'iQuad'
-                ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
-                : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
-            appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
-            $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
-            $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
-            updateTabs(); updateViewResultsButton();
-            if (state.evaluationKinds.includes(state.kind)) renderPathResults();
-            return;
-          }
-          if (message.type === 'done') {
-            worker.terminate();
-            const complete = !message.timedOut && !message.cancelled && message.processed === message.total && !message.incomplete;
-            const statusText = message.cancelled ? 'cancelled' : message.timedOut ? 'time budget reached' : message.incomplete ? 'partially explored' : 'complete';
-            state.evaluationStatus = {
-              ...(state.evaluationStatus || {}), status:complete ? 'complete' : statusText,
-              done:true, totalCandidates:message.total, processedByKind:Object.fromEntries(kinds.map(kind => [kind,message.processed])),
-              checkedOrdersByKind:Object.fromEntries(kinds.map(kind => [kind,message.nodes])),
-              kindStatus:Object.fromEntries(kinds.map(kind => [kind, message.cancelled ? 'cancelled' : complete ? 'complete' : 'partial'])),
-              incompleteLayouts:message.incomplete, timedOut:message.timedOut, cancelled:message.cancelled, elapsedMs:message.elapsedMs, searchNodes:message.nodes
-            };
-            $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${message.processed}/${message.total} layouts, ${Number(message.nodes||0).toLocaleString()} search states, ${(Number(message.elapsedMs||0)/1000).toFixed(1)} seconds, ${message.foundCount||0} verified setups, ${message.incomplete||0} layouts not fully searched.\n`;
-            if (Number.isFinite(message.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(message.reachabilityCacheHits).toLocaleString()} hits / ${Number(message.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(message.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
-            if (Number.isFinite(message.placementIndexBuilds)) $('consoleOutput').textContent += `Reachable-placement indexes built: ${Number(message.placementIndexBuilds).toLocaleString()} (reused across target layouts).\n`;
-            if (message.timedOut || message.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
-            $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
-            state.targetWorker = null;
-            if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
-            state.targetWorkerBlobUrl = null;
-            settle(null, message);
-          }
-          if (message.type === 'error') {
-            worker.terminate();
-            state.targetWorker = null;
-            if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
-            state.targetWorkerBlobUrl = null;
-            settle(new Error(message.message || 'Tetris Workout worker failed.'));
-          }
-        };
-        worker.onerror = event => {
-          worker.terminate();
-          state.targetWorker = null;
-          if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
-          state.targetWorkerBlobUrl = null;
-          settle(new Error(event.message || 'Tetris Workout worker crashed while searching.'));
-        };
-      });
+      let jobId = null;
+      let finalState = null;
+      let resultOffset = 0;
+      let lastProgressLog = -1;
+      const appendWorkoutResult = message => {
+        const steps = convertTetrisWorkoutFrames(message.steps || []);
+        const order = steps.map(step => step.type || step.operation.type).join(' → ');
+        const lines = steps.reduce((sum, step) => sum + step.__twLines, 0);
+        const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
+        const last = steps[steps.length - 1];
+        const verification = message.kind === 'b2b'
+          ? `B2B chain preserved · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
+          : message.kind === 'iQuad'
+            ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
+            : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
+        appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
+        $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
+      };
 
       try {
-        const finalState = await workerDone;
+        const accepted = await api('/api/workout/start', {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({layouts, kinds, budgetMs:searchBudgetMs, nodeLimit, queueCheckConfig})
+        });
+        jobId = accepted.jobId;
+        state.targetSearchJobId = jobId;
+        if (!jobId) throw new Error('Rust backend accepted the Tetris Workout request without returning a job ID.');
+        setBusy(state.busy);
+        if (state.targetSearchCancelled) {
+          await api('/api/workout/cancel', {
+            method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+            body:new URLSearchParams({jobId}).toString()
+          });
+        }
+
+        while (true) {
+          const status = await api(`/api/workout/status?jobId=${encodeURIComponent(jobId)}&resultOffset=${resultOffset}`);
+          for (const result of status.results || []) appendWorkoutResult(result);
+          resultOffset = Number(status.nextResultOffset ?? (resultOffset + (status.results || []).length));
+
+          const evaluation = state.evaluationStatus || {};
+          evaluation.processedByKind = Object.fromEntries(kinds.map(kind => [kind, status.processed || 0]));
+          evaluation.checkedOrdersByKind = Object.fromEntries(kinds.map(kind => [kind, status.nodes || 0]));
+          evaluation.totalCandidates = status.total || layouts.length;
+          evaluation.currentKind = `Tetris Workout: ${status.processed || 0}/${status.total || layouts.length} target layouts`;
+          evaluation.status = status.done ? 'finalizing' : 'running';
+          evaluation.searchNodes = status.nodes || 0;
+          evaluation.elapsedMs = status.elapsedMs || 0;
+          evaluation.incompleteLayouts = status.incomplete || 0;
+          state.evaluationStatus = evaluation;
+
+          const processed = Number(status.processed || 0);
+          const total = Number(status.total || layouts.length);
+          if (processed && (processed === total || processed % 10 === 0) && processed !== lastProgressLog) {
+            lastProgressLog = processed;
+            $('consoleOutput').textContent += `Tetris Workout progress: ${processed}/${total} layouts · ${Number(status.nodes||0).toLocaleString()} search states · ${(Number(status.elapsedMs||0)/1000).toFixed(1)}s · ${Number(status.foundCount||0).toLocaleString()} verified setups · ${Number(status.incomplete||0)} incomplete layouts.\n`;
+            $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+          }
+          updateTabs(); updateViewResultsButton();
+          if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+
+          const allResultsReceived = resultOffset >= Number(status.resultCount || 0);
+          if (status.done && allResultsReceived) {
+            finalState = status;
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 160));
+        }
+
+        const complete = !finalState.timedOut && !finalState.cancelled && finalState.processed === finalState.total && !finalState.incomplete;
+        const statusText = finalState.cancelled ? 'cancelled' : finalState.timedOut ? 'time budget reached' : finalState.incomplete ? 'partially explored' : 'complete';
+        state.evaluationStatus = {
+          ...(state.evaluationStatus || {}), status:complete ? 'complete' : statusText,
+          done:true, totalCandidates:finalState.total,
+          processedByKind:Object.fromEntries(kinds.map(kind => [kind,finalState.processed])),
+          checkedOrdersByKind:Object.fromEntries(kinds.map(kind => [kind,finalState.nodes])),
+          kindStatus:Object.fromEntries(kinds.map(kind => [kind, finalState.cancelled ? 'cancelled' : complete ? 'complete' : 'partial'])),
+          incompleteLayouts:finalState.incomplete, timedOut:finalState.timedOut, cancelled:finalState.cancelled,
+          elapsedMs:finalState.elapsedMs, searchNodes:finalState.nodes
+        };
+        $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${finalState.processed}/${finalState.total} layouts, ${Number(finalState.nodes||0).toLocaleString()} search states, ${(Number(finalState.elapsedMs||0)/1000).toFixed(1)} seconds, ${Number(finalState.foundCount||0).toLocaleString()} verified setups, ${Number(finalState.incomplete||0)} layouts not fully searched.\n`;
+        if (Number.isFinite(finalState.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(finalState.reachabilityCacheHits).toLocaleString()} hits / ${Number(finalState.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(finalState.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
+        if (Number.isFinite(finalState.placementIndexBuilds)) $('consoleOutput').textContent += `Reachable-placement indexes built: ${Number(finalState.placementIndexBuilds).toLocaleString()} (reused across target layouts).\n`;
+        if (finalState.timedOut || finalState.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
+        $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
         if (kinds.includes('combo')) {
           const twComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine === 'tetris-workout').length;
           $('consoleOutput').textContent += `Tetris Workout Combo search: ${twComboCount} reachable placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} total shared search states · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
         }
         return finalState;
       } finally {
-        worker.terminate();
-        if (state.targetWorker === worker) state.targetWorker = null;
-        if (state.targetWorkerBlobUrl) URL.revokeObjectURL(state.targetWorkerBlobUrl);
-        state.targetWorkerBlobUrl = null;
+        if (jobId && !finalState && state.targetSearchJobId === jobId) {
+          try {
+            await api('/api/workout/cancel', {
+              method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+              body:new URLSearchParams({jobId}).toString()
+            });
+          } catch (_) {}
+        }
+        if (state.targetSearchJobId === jobId) state.targetSearchJobId = null;
         if (state.targetSearchRunId === runId) state.targetSearchRunId = null;
+        setBusy(state.busy);
       }
     }
 
@@ -2591,15 +2110,18 @@
 
     async function abortCurrentSearch() {
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
-      if (!state.busy && !extendedRunning && !state.targetWorker) return;
+      if (!state.busy && !extendedRunning && !state.targetSearchJobId) return;
       $('abortSearchButton').disabled = true;
       $('abortSearchButton').textContent = 'Aborting…';
       $('pathButton').disabled = true;
       $('pathButton').textContent = 'Aborting…';
       try {
-        if (state.targetWorker) {
+        if (state.targetSearchJobId) {
           state.targetSearchCancelled = true;
-          state.targetWorker.postMessage({type:'cancel'});
+          await api('/api/workout/cancel', {
+            method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},
+            body:new URLSearchParams({jobId:state.targetSearchJobId}).toString()
+          });
           $('resultStatus').textContent = 'Tetris Workout search cancellation requested…';
           return;
         }
@@ -3751,7 +3273,7 @@
     $('queueQuickInput').addEventListener('input', () => { applyQuickQueueInput(); scheduleProbabilityUpdate(); });
     $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
     for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
-    $('pathButton').addEventListener('click', () => { if (state.busy || state.targetWorker || state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''))) abortCurrentSearch(); else runSolver('path'); });
+    $('pathButton').addEventListener('click', () => { if (state.busy || state.targetSearchJobId || state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''))) abortCurrentSearch(); else runSolver('path'); });
     $('connectionButton').addEventListener('click', async () => {
       await refreshBackendLogs();
       showResultArea();

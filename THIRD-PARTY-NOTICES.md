@@ -32,12 +32,12 @@ Bitris is an alpha Rust library with an unstable API. This project uses it as a 
 
 The browser module is loaded at runtime rather than bundled in this archive.
 
-## Tetris Workout
+## Tetris Workout mechanics reference
 
 - Project: https://github.com/AndrewEmets/TetrisWorkout
-- Runtime modules: `pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js`, loaded from the project's GitHub Pages deployment.
+- Reference modules reviewed during the native Rust implementation: `pieces.js`, `board.js`, `srs.js`, `spin.js`, and `search.js`.
 
-No license file was visible in the upstream repository root when this notice was prepared (2026-12-01). PC Finder does not bundle those source files. Public availability should not be interpreted as permission to redistribute or modify them. Contact the upstream maintainer before bundling these modules into an offline release.
+The current PC Finder build does **not** fetch, bundle, or redistribute those JavaScript modules. `rust-backend/src/extended_search.rs` is a native Rust implementation of the documented board, SRS+, reachability, spin-classification, and path-reconstruction behavior needed by this application. No upstream JavaScript source is included. No license file was visible in the upstream repository root when this notice was checked (2026-12-02); public availability alone should not be interpreted as permission to redistribute its code or assets. This notice is an attribution of the mechanics reference, not a claim that the upstream project endorses PC Finder.
 
 ## Rust dependency graph
 
