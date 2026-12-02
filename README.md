@@ -154,4 +154,4 @@ Only the browser-side `tetris-fumen` module remains loaded from an upstream runt
 
 The root [MIT License](LICENSE) applies to original PC Finder code only. Rust and frontend dependencies retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
-The upstream Tetris Workout JavaScript modules are not bundled or downloaded by this version. `extended_search.rs` is a native implementation of the movement, spin, reachability, and target-order behavior used for compatibility; it does not redistribute the upstream JavaScript source. The upstream repository's license status should be checked separately before redistributing any of its original assets or code.
+The upstream Tetris Workout JavaScript modules are not bundled or downloaded by this version. `extended_search.rs` is a native implementation of the movement, spin, reachability, and target-order behavior used for compatibility; it does not redistribute the upstream JavaScript source.
