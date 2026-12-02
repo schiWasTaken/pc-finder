@@ -10,9 +10,11 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 - Search reachable perfect-clear placement sequences from a field and piece pattern.
 - Calculate a queue-pattern PC success percentage and prefix tree.
 - Model current piece, initial hold, ordinary hold use, known queue pieces, and 7-bag-generated patterns.
-- Inspect Path results as Fumen, grouped by whether any placement before the final Perfect Clear clears a line: **No line clear** means all earlier placements are line-clear-free; the final placement performs the Perfect Clear.
+- Inspect Path results as Fumen, grouped by whether any placement before the final Perfect Clear clears a line. An always-on hidden native permutation pass checks every distinct Minimal and Unique target layout against queue/hold constraints when chronological input is known; **No line clear** means at least one compatible placement order has no line clears before the final PC placement.
 - Run B2B, Combo, and Quad End target-layout checks with the native Rust Tetris Workout-compatible search engine.
-- The second-layer B2B, Combo, and Quad End checks explore alternate placement orders for each Unique Path target. They preserve the Perfect Clear endpoint; when chronological input is known, each completed order is checked against current-piece, queue, bag and hold constraints. The second layer reports qualifying placement orders, not probabilities.
+- Click any solution card to inspect the retained placement-order variants for that target layout across Path, B2B, Combo, and Quad End. Variant caps are surfaced in the modal instead of silently implying the list is exhaustive.
+- Minimal/Unique Path Fumens are replay-verified to end on an empty board before they are shown as Perfect Clear solutions or used as second-layer targets.
+- The hidden Path classifier explores alternate placement orders for every distinct Minimal and Unique Path target. Visible B2B, Combo, and Quad End checks remain sourced from Unique targets. All completed orders preserve the Perfect Clear endpoint; when chronological input is known, each completed order is checked against current-piece, queue, bag and hold constraints. The second layer reports qualifying placement orders, not probabilities.
 - Save and restore board profiles.
 
 ## Requirements
@@ -132,11 +134,11 @@ When a cap is reached, the backend prints a warning; the result must be treated 
 - `index.html` — browser UI, board editor, Fumen layout extraction, result renderer, previews, and Fumen integration.
 - `rust-backend/src/main.rs` — cross-platform loopback HTTP server, profile/output storage, first-stage solver routes, and native Tetris Workout job start/status/cancel routes.
 - `rust-backend/src/solver.rs` — Fumen input parsing, queue-pattern expansion, geometry-first Path packing, build-up/reachability validation, Probability search, and Fumen export.
-- `rust-backend/src/extended_search.rs` — native Tetris Workout-compatible 10×40 SRS+ reachability, spin classification, queue/hold order feasibility, B2B/Combo/Quad End DFS, Rayon layout parallelism, and movement-path reconstruction.
+- `rust-backend/src/extended_search.rs` — native Tetris Workout-compatible 10×40 SRS+ reachability, spin classification, queue/hold order feasibility, hidden Minimal/Unique queue-permutation classification, isolated B2B/Combo/Quad End DFS, Rayon layout parallelism, and movement-path reconstruction.
 - `rust-backend/Cargo.toml` — Rust dependencies, including Bitris 0.3.0 fetched from its upstream Git repository and Fumen 0.1.2 from crates.io.
 - `start.bat` / `start.sh` — native Windows and Unix-like launchers.
 
-The backend retains the frontend's API routes: `/api/config`, `/api/profiles`, `/api/setup`, `/api/run`, `/api/cancel`, `/api/output`, and `/api/open-output`. The Rust server serves `index.html` directly from the application directory. User profiles and run outputs are stored in the operating system's application-data directory rather than beside the executable.
+The backend retains the frontend's API routes: `/api/config`, `/api/profiles`, `/api/setup`, `/api/run`, `/api/cancel`, `/api/output`, and `/api/open-output`. The Rust server serves `index.html` directly from the application directory. Persistent board profiles use the operating system application-data directory. Run inputs and generated results are kept together in a visible per-run folder under the operating system temporary directory (`%TEMP%\PCFinder\runs\<run-id>` on Windows).
 
 Only the browser-side `tetris-fumen` module remains loaded from an upstream runtime host. The extended Tetris Workout search itself runs locally in Rust; it no longer fetches upstream JavaScript modules or starts a browser Worker. The Rust `fumen` crate is used by the backend for parsing and Path Fumen export.
 
@@ -173,3 +175,16 @@ The Java `B2BContinuousCover` reference is narrower: its bytecode explicitly acc
 ### Tetris Workout order validation (v12)
 
 The native second layer explores alternate geometric placement permutations for each Unique Path target layout. It does not prune partial permutations based on queue feasibility. Once a complete order reaches the Perfect Clear endpoint, the order is checked against known current-piece, queue, bag and hold constraints. This preserves full permutation coverage while retaining queue/hold correctness. B2B, Quad End and Combo all remain Perfect-Clear-ending checks because they are evaluated from Unique Path targets. Each selected filter runs as an independent search pass, so Combo's bounded history cache and mode-specific branch ordering cannot affect B2B or Quad End results.
+
+
+### Incremental second-layer results and Path classification (v14)
+
+The hidden Path-classification pass is always enabled. It checks the union of distinct target geometries from the Minimal and Unique Path result sets. If a geometry appears in Unique, it also receives any selected visible B2B / Quad End / Combo pass; geometries that appear only in Minimal receive the hidden grouping pass only. Display filters such as no-duplicate-piece filtering do not remove layouts from the classification input. The classification is matched back to both Path tabs by Fumen code and by an order-independent static-placement signature.
+
+A target is classified as **No line clear** when at least one queue-compatible placement permutation reaches the target Perfect Clear with zero line clears on every placement before the final PC placement. If the search is interrupted or reaches its node/time limit before proving a negative result, that layout remains unclassified rather than being assigned a false negative.
+
+The native backend publishes each completed filter pass as soon as that pass finishes, instead of waiting for every filter for the same layout. The frontend polls result batches and renders newly-added cards while search continues. Preview animations preserve their current frame and play/pause state across those incremental renders; the shared animation timer is not reset by a result refresh.
+
+### v17 queue and variant behavior
+
+The native extended-search queue validator models empty-hold swaps even when the unknown active piece is the last remaining piece of a bag and the replacement draw comes from the next bag. Extended-search result cards are grouped by target layout; click a card to inspect its retained distinct placement-order variants.

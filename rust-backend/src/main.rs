@@ -483,8 +483,8 @@ fn validate_workout_request(request: &extended_search::SearchRequest) -> Result<
     if request.layouts.is_empty() || request.layouts.len() > 2_000 {
         return Err("Tetris Workout requires between 1 and 2,000 target layouts.".into());
     }
-    if request.kinds.is_empty() || request.kinds.iter().any(|kind| !matches!(kind.as_str(), "b2b" | "iQuad" | "combo")) {
-        return Err("At least one valid Tetris Workout kind is required (b2b, iQuad, combo).".into());
+    if request.kinds.iter().any(|kind| !matches!(kind.as_str(), "b2b" | "iQuad" | "combo")) {
+        return Err("Tetris Workout kinds may contain only b2b, iQuad, and combo.".into());
     }
     for (layout_index, layout) in request.layouts.iter().enumerate() {
         if layout.initial_rows.len() > 23 || layout.initial_rows.iter().any(|row| {
@@ -546,15 +546,23 @@ async fn workout_start(
             request,
             &cancel_token,
             move |completion| {
-                if completion.incomplete && !completion.cancelled {
-                    progress_job.incomplete.fetch_add(1, Ordering::Relaxed);
+                if completion.layout_complete {
+                    if completion.incomplete && !completion.cancelled {
+                        progress_job.incomplete.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
-                progress_job.found_count.fetch_add(completion.results.len(), Ordering::Relaxed);
+                progress_job.found_count.fetch_add(
+                    completion.results.iter().filter(|result| result.kind != "pathClass").count(),
+                    Ordering::Relaxed,
+                );
                 if let Ok(mut results) = progress_job.results.lock() {
                     results.extend(completion.results);
                 }
-                // Increment only after the layout's result batch is safely available to polling clients.
-                progress_job.processed.fetch_add(1, Ordering::Relaxed);
+                // Partial pass callbacks publish results immediately. Count a
+                // target as processed only after every selected pass is done.
+                if completion.layout_complete {
+                    progress_job.processed.fetch_add(1, Ordering::Relaxed);
+                }
             },
             move |delta| {
                 nodes_job.nodes.fetch_add(delta, Ordering::Relaxed);

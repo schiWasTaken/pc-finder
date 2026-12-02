@@ -180,7 +180,9 @@
     .result-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 13px 0; }
     .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; }
     #solutionGrid { display:block; }
-    .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; transition: border-color .18s, box-shadow .18s, background .18s; }
+    .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; transition: border-color .18s, box-shadow .18s, background .18s; cursor:pointer; }
+    .solution-card:hover,.solution-card:focus-visible { border-color:#5d8199; box-shadow:0 0 0 2px rgba(104,169,190,.13); outline:none; }
+    .solution-variant-hint { color:#8edfd1; font-size:9px; font-weight:700; white-space:nowrap; }
     .solution-card.perfect-coverage { border-color: #b58c49; background: linear-gradient(150deg,rgba(91,68,35,.3),#101923 58%); box-shadow: 0 0 0 1px rgba(224,181,104,.13),0 8px 24px rgba(0,0,0,.2); }
     .solution-card.perfect-coverage .solution-top { background: linear-gradient(90deg,rgba(128,91,35,.16),transparent); }
     .solution-card.perfect-coverage .solution-probability { color: #ffdf9c; text-shadow: 0 0 16px rgba(242,196,119,.2); }
@@ -230,6 +232,18 @@
     .results-modal { width:min(1120px,100%); max-height:calc(100vh - 40px); overflow:auto; }
     .results-modal > .card-head { position:sticky; top:0; z-index:2; background:#141e2b; }
     .results-modal > .card-body { overflow:visible; }
+    .variants-backdrop { z-index:120; }
+    .variants-modal { width:min(1120px,100%); max-height:calc(100vh - 40px); overflow:auto; }
+    .variant-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .variant-entry { min-width:0; border:1px solid #2b3c50; border-radius:10px; overflow:hidden; background:#101923; }
+    .variant-entry-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:9px 11px; border-bottom:1px solid #253647; }
+    .variant-entry-title { color:#dce7f2; font-size:11px; font-weight:750; overflow-wrap:anywhere; }
+    .variant-entry-kind { color:#8edfd1; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+    .variant-entry-links { display:flex; gap:12px; padding:8px 11px; border-top:1px solid #253647; font-size:10px; }
+    .variant-entry-links a { color:#8edfd1; text-decoration:none; }
+    .variant-entry-links a:hover { text-decoration:underline; }
+    .variant-note { margin:0 0 12px; color:var(--muted); font-size:11px; line-height:1.5; }
+    @media(max-width:760px) { .variant-list { grid-template-columns:minmax(0,1fr); } }
     .abort-button { display:none !important; color:#ffc5c5; border-color:#78434b; background:#321f29; }
     .abort-button:hover { background:#492530; }
     .results-toggle { min-width:0; min-height:43px; padding:8px 13px; border:1px solid #3d6370; background:linear-gradient(180deg,#1a3441,#122632); color:#b9f4e9; font-size:13px; letter-spacing:.02em; }
@@ -430,6 +444,19 @@
           </div>
         </section>
       </div>
+
+      <div class="modal-backdrop variants-backdrop hidden" id="variantsModal" role="presentation">
+        <section class="variants-modal card" role="dialog" aria-modal="true" aria-labelledby="variantModalTitle">
+          <div class="card-head">
+            <div><div class="eyebrow">Target layout</div><h2 class="card-title" id="variantModalTitle">Layout variants</h2><div class="status-line" id="variantModalSummary"></div></div>
+            <button class="btn subtle" id="closeVariantsButton" aria-label="Close layout variants">Close</button>
+          </div>
+          <div class="card-body">
+            <p class="variant-note" id="variantModalNote">All known placement-order variants for this target layout.</p>
+            <div class="variant-list" id="variantModalGrid"></div>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 
@@ -481,6 +508,9 @@
       evaluationSeen: new Set(),
       evaluationAttempted: new Set(),
       evaluationDiagnosticSeen: new Set(),
+      pathClassificationByCode: new Map(),
+      pathClassificationBySignature: new Map(),
+      previewStateCache: null,
       targetSearchJobId: null,
       targetSearchRunId: null,
       targetSearchCancelled: false,
@@ -1363,6 +1393,9 @@
     window.addEventListener('pcfinder-fumen-codec-ready', () => {
       editorCodecReady=true;
       if (loadEditorFromCode()) setEditorStatus('Click a cell to paint. The new Fumen code updates immediately.');
+      if (state.parsed.minimal || state.parsed.unique || Object.values(state.specialParsed).some(data => data?.results?.length)) {
+        renderPathResults();
+      }
     });
     window.addEventListener('pcfinder-fumen-codec-error', () => setEditorStatus('Fumen codec could not load. Check your internet connection.', true));
     $('fumenCodeInput').addEventListener('input', () => {
@@ -1464,6 +1497,7 @@
     }
 
     function hideResultArea() {
+      closeLayoutVariants();
       $('resultsModal').classList.add('hidden');
       stopSolutionPreviewAnimation();
       updateViewResultsButton();
@@ -1474,7 +1508,7 @@
       button.classList.add('results-toggle');
       const open = !$('resultsModal').classList.contains('hidden');
       const extendedRunning = state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || 'queued'));
-      const calculating = state.busy || extendedRunning;
+      const calculating = state.busy || extendedRunning || !!state.targetSearchJobId;
       button.disabled = false;
       button.classList.toggle('searching', calculating);
       button.setAttribute('aria-expanded', String(open));
@@ -1520,6 +1554,9 @@
       state.kind = 'minimal';
       state.parsed = { minimal:null, unique:null };
       state.specialParsed = { b2b:null, combo:null, iQuad:null };
+      state.pathClassificationByCode = new Map();
+      state.pathClassificationBySignature = new Map();
+      state.previewStateCache = null;
       state.evaluationKinds = [];
       state.evaluationJobId = null;
       state.evaluationStatus = null;
@@ -1603,26 +1640,19 @@
           if ($('searchB2B').checked) kinds.push('b2b');
           if ($('searchCombo').checked) kinds.push('combo');
           if ($('searchIQuad').checked) kinds.push('iQuad');
-          if (kinds.length) {
-            startExtendedSearch(result.runId, kinds).catch(error => {
-              const message = error.message || String(error);
-              state.evaluationStatus = {
-                status:'error', done:true, totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{},
-                kindStatus:Object.fromEntries(kinds.map(kind => [kind, 'error'])),
-                kindErrors:Object.fromEntries(kinds.map(kind => [kind, message])), results:{}, error:message
-              };
-              $('resultStatus').textContent = `Extended search failed: ${message}`;
-              updateTabs();
-              updateViewResultsButton();
-              if (state.evaluationKinds.includes(state.kind)) renderPathResults();
-            });
-          } else {
-            state.evaluationKinds = [];
-            state.evaluationJobId = null;
-            state.evaluationStatus = null;
-            state.specialParsed = { b2b:null, combo:null, iQuad:null };
+          startExtendedSearch(result.runId, kinds).catch(error => {
+            const message = error.message || String(error);
+            state.evaluationStatus = {
+              status:'error', done:true, totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{},
+              pathClassificationStatus:'error',
+              kindStatus:Object.fromEntries(kinds.map(kind => [kind, 'error'])),
+              kindErrors:Object.fromEntries(kinds.map(kind => [kind, message])), results:{}, error:message
+            };
+            $('resultStatus').textContent = `Extended search failed: ${message}`;
             updateTabs();
-          }
+            updateViewResultsButton();
+            renderPathResults();
+          });
         }
       } catch (err) {
         $('resultHeading').textContent = 'Search failed';
@@ -1645,10 +1675,51 @@
 
     function makeSpecialParsed(kind, results) {
       const title = kind === 'b2b' ? 'B2B-preserving reachable setups' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Reachable Quad End setups');
-      results.sort((a,b) => ((Number(b.probability) >= 0 ? Number(b.probability) : -1) - (Number(a.probability) >= 0 ? Number(a.probability) : -1)) || ((Number(b.count)||0) - (Number(a.count)||0)));
+      // Keep one main result card per physical target layout. Each retained
+      // placement order remains available inside layoutVariants, so the card
+      // count describes layouts rather than making each permutation look like
+      // an unrelated solution.
+      const rawResults = results.flatMap(result => Array.isArray(result.layoutVariants) && result.layoutVariants.length
+        ? result.layoutVariants
+        : [result]);
+      const byLayout = new Map();
+      for (const result of rawResults) {
+        const source = result.sourceCode || result.href || '';
+        const signature = staticPlacementSignature(source);
+        const key = signature || extractFumenCode(source) || source || result.sequence || `result-${byLayout.size}`;
+        let group = byLayout.get(key);
+        if (!group) {
+          group = {variants:[], variantKeys:new Set(), representative:result, signature:key};
+          byLayout.set(key, group);
+        }
+        const orderKey = result.animationFrames?.length
+          ? workoutPlacementOrderKey(result.animationFrames)
+          : (fumenPlacementOrderKey(result.href || source) || result.sequence || result.href || source);
+        // More than one movement/spin trace can represent the same actual
+        // sequence of target placements. Keep that as one order variant.
+        if (!group.variantKeys.has(orderKey)) {
+          group.variantKeys.add(orderKey);
+          group.variants.push(result);
+        }
+        // Prefer a native movement replay as the representative card preview.
+        if (result.animationFrames?.length && !group.representative.animationFrames?.length) group.representative = result;
+      }
+      const groupedResults = [...byLayout.values()].map(group => {
+        const representative = group.representative;
+        return {
+          ...representative,
+          layoutSignature:group.signature,
+          layoutVariants:group.variants,
+          layoutVariantCount:group.variants.length,
+          variantLimitReached:group.variants.some(result => result.variantLimitReached)
+        };
+      });
+      groupedResults.sort((a,b) => ((Number(b.probability) >= 0 ? Number(b.probability) : -1) - (Number(a.probability) >= 0 ? Number(a.probability) : -1)) || ((Number(b.count)||0) - (Number(a.count)||0)));
       return {
-        kind, total:results.length, results, inputSequences:results.find(result => result.totalQueues != null)?.totalQueues ?? state.parsed.unique?.inputSequences ?? null, allHref:'', headerText:`${results.length} verified target layouts`,
-        sections:[{ key:'verified', title, results }]
+        kind, total:groupedResults.length, results:groupedResults,
+        inputSequences:rawResults.find(result => result.totalQueues != null)?.totalQueues ?? state.parsed.unique?.inputSequences ?? null,
+        allHref:'', headerText:`${groupedResults.length} verified target layouts`,
+        sections:[{ key:'verified', title, results:groupedResults }]
       };
     }
 
@@ -1761,47 +1832,61 @@
     }
 
     async function runTetrisWorkoutSecondLayer(runId, kinds) {
-      const sourceResults = state.parsed.unique?.results || [];
-      if (!sourceResults.length) throw new Error('The Unique Path results are not loaded; Tetris Workout needs the candidate Fumen layouts from the Rust Path search first.');
-      // The JS layer still decodes the source Fumen layouts. The expensive
-      // reachability + placement-order search now runs natively in the Rust backend.
-      const sourceFilters = getActiveSolutionFilters();
-      const selectedResults = sourceFilters.length ? sourceResults.filter(result => resultPassesFilters(result, sourceFilters)) : sourceResults;
+      const uniqueResults = state.parsed.unique?.results || [];
+      const minimalResults = state.parsed.minimal?.results || [];
+      if (!uniqueResults.length && !minimalResults.length) throw new Error('The Minimal/Unique Path results are not loaded; Tetris Workout needs candidate Fumen layouts from the Rust Path search first.');
+      // The hidden pass classifies both Unique and Minimal target layouts.
+      // Visible B2B / Quad End / Combo passes remain restricted to Unique,
+      // preserving their existing source set.
       const layouts = [];
       const seenLayouts = new Set();
       const skipped = [];
-      for (const result of selectedResults) {
-        const code = extractFumenCode(result.href);
-        if (!code || seenLayouts.has(code)) continue;
-        seenLayouts.add(code);
-        try {
-          const layout = extractTargetLayoutForTetrisWorkout(code);
-          if (!layout.placements.length) continue;
-          layouts.push(layout);
-        } catch (error) {
-          skipped.push({code, reason:error.message || String(error)});
+      const addLayouts = (results, pathClassificationOnly) => {
+        for (const result of results) {
+          const code = extractFumenCode(result.href);
+          if (!code) continue;
+          try {
+            const replay = analyzeSolutionFumen(code);
+            if (!replay.ok || !replay.perfectClear) {
+              skipped.push({code, reason:!replay.ok ? `Fumen replay failed: ${replay.reason}` : 'Fumen replay does not end on an empty board.'});
+              continue;
+            }
+            const layout = extractTargetLayoutForTetrisWorkout(code);
+            if (!layout.placements.length) continue;
+            const layoutKey = layout.signature || code;
+            if (seenLayouts.has(layoutKey)) continue;
+            seenLayouts.add(layoutKey);
+            layout.pathClassificationOnly = pathClassificationOnly;
+            layouts.push(layout);
+          } catch (error) {
+            skipped.push({code, reason:error.message || String(error)});
+          }
         }
-      }
-      if (!layouts.length) throw new Error(`No usable Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
+      };
+      addLayouts(uniqueResults, false);
+      addLayouts(minimalResults, true);
+      if (!layouts.length) throw new Error(`No usable Minimal/Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
 
       const searchBudgetMs = 100000;
-      const needsOrderAlternatives = kinds.includes('b2b') || kinds.includes('iQuad');
       const queueCheckConfig = buildQueueCheckConfig();
-      // Keep the complete permutation search. Queue/hold feasibility is
-      // checked at completed Perfect Clear orders, not used to prune prefixes.
-      const nodeLimit = (needsOrderAlternatives || queueCheckConfig) ? 100000 : 50000;
+      // The always-on hidden Path-classification pass also needs the complete
+      // queue-compatible placement-order search, even with no visible filter.
+      const nodeLimit = 100000;
       state.targetSearchCancelled = false;
       state.targetSearchRunId = runId;
       state.evaluationStatus = {
         status:'running', totalCandidates:layouts.length, processedByKind:{}, checkedOrdersByKind:{},
+        pathClassificationStatus:'running', pathClassProcessed:0, pathClassTotal:layouts.length,
         kindStatus:Object.fromEntries(kinds.map(kind => [kind,'running'])), kindErrors:{}, results:{}, logs:[]
       };
       $('abortSearchButton').classList.remove('hidden');
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
-      $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Rust Path Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Each selected filter (${kinds.map(kindLabel).join(' + ')}) runs as an independent search pass; passes execute concurrently and share only reachability/queue caches. Each pass has its own search history, branch ordering and node limit. All target-piece placement permutations are explored; completed orders must preserve the Unique result's Perfect Clear and, when queue/hold information is known, pass a final queue-feasibility check. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear. The displayed search-state count is aggregated across selected filters.\n`;
-      if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
+      const uniqueLayoutCount = layouts.filter(layout => !layout.pathClassificationOnly).length;
+      const minimalOnlyLayoutCount = layouts.length - uniqueLayoutCount;
+      $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} distinct target layouts (${uniqueLayoutCount} Unique, ${minimalOnlyLayoutCount} Minimal-only); ${skipped.length} layouts skipped during Fumen replay/geometry validation.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. A hidden queue-permutation pass always runs for Unique/Minimal classification; it checks whether any queue-compatible placement order avoids line clears before the final PC placement. ${kinds.length ? `Each selected visible filter (${kinds.map(kindLabel).join(' + ')}) also runs as an independent search pass.` : 'No visible extended filters are selected.'} Passes share only reachability/queue caches, not DFS history or deduplication. Completed orders must preserve the target layout's Perfect Clear and, when queue/hold information is known, pass a final queue-feasibility check. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear. The displayed search-state count is aggregated across all passes.\n`;
+      if (skipped.length) $('consoleOutput').textContent += `Tetris Workout candidate validation skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
 
       let jobId = null;
@@ -1809,7 +1894,30 @@
       let resultOffset = 0;
       let lastProgressLog = -1;
       const appendWorkoutResult = message => {
+        if (message.kind === 'pathClass') {
+          if (typeof message.noLineClear !== 'boolean' || !message.code) return false;
+          const steps = convertTetrisWorkoutFrames(message.steps || []);
+          const last = steps[steps.length - 1];
+          // A boolean classification without its complete PC witness is not
+          // sufficient to group Minimal/Unique results consistently.
+          if (!steps.length || !last?.allClear) {
+            console.warn('Ignored PathClass result without a final Perfect Clear frame:', message.code);
+            return false;
+          }
+          const previous = state.pathClassificationByCode.get(message.code);
+          if (previous && previous.noLineClear === message.noLineClear && previous.steps?.length && previous.steps.at(-1)?.allClear) return false;
+          const classification = {noLineClear:message.noLineClear, signature:message.signature || '', steps};
+          state.pathClassificationByCode.set(message.code, classification);
+          if (classification.signature) state.pathClassificationBySignature.set(classification.signature, classification);
+          applyPathOrderClassifications();
+          return true;
+        }
         const steps = convertTetrisWorkoutFrames(message.steps || []);
+        const finalFrame = steps[steps.length - 1];
+        if (!steps.length || !finalFrame?.allClear) {
+          console.warn(`Ignored ${message.kind || 'Tetris Workout'} result without a final Perfect Clear frame:`, message.code);
+          return false;
+        }
         const order = steps.map(step => step.type || step.operation.type).join(' → ');
         const lines = steps.reduce((sum, step) => sum + step.__twLines, 0);
         const spinCount = steps.filter(step => step.__twSpin !== 'none' && step.__twLines > 0).length;
@@ -1819,8 +1927,9 @@
           : message.kind === 'iQuad'
             ? `Final I-piece quad · ${last?.__twLines || 0} lines · Tetris Workout reachability verified`
             : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
-        appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
-        $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
+        const added = appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true, !!message.variantLimitReached);
+        if (added) $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
+        return added;
       };
 
       try {
@@ -1842,7 +1951,10 @@
 
         while (true) {
           const status = await api(`/api/workout/status?jobId=${encodeURIComponent(jobId)}&resultOffset=${resultOffset}`);
-          for (const result of status.results || []) appendWorkoutResult(result);
+          let resultsChanged = false;
+          for (const result of status.results || []) {
+            resultsChanged = appendWorkoutResult(result) || resultsChanged;
+          }
           resultOffset = Number(status.nextResultOffset ?? (resultOffset + (status.results || []).length));
 
           const evaluation = state.evaluationStatus || {};
@@ -1854,6 +1966,11 @@
           evaluation.searchNodes = status.nodes || 0;
           evaluation.elapsedMs = status.elapsedMs || 0;
           evaluation.incompleteLayouts = status.incomplete || 0;
+          evaluation.pathClassProcessed = state.pathClassificationByCode.size;
+          evaluation.pathClassTotal = status.total || layouts.length;
+          evaluation.pathClassificationStatus = status.done
+            ? (state.pathClassificationByCode.size >= layouts.length ? 'complete' : 'partial')
+            : 'running';
           state.evaluationStatus = evaluation;
 
           const processed = Number(status.processed || 0);
@@ -1864,7 +1981,8 @@
             $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
           }
           updateTabs(); updateViewResultsButton();
-          if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+          if (resultsChanged) renderPathResults();
+          else refreshPathSearchProgress();
 
           const allResultsReceived = resultOffset >= Number(status.resultCount || 0);
           if (status.done && allResultsReceived) {
@@ -1883,17 +2001,22 @@
           checkedOrdersByKind:Object.fromEntries(kinds.map(kind => [kind,finalState.nodes])),
           kindStatus:Object.fromEntries(kinds.map(kind => [kind, finalState.cancelled ? 'cancelled' : complete ? 'complete' : 'partial'])),
           incompleteLayouts:finalState.incomplete, timedOut:finalState.timedOut, cancelled:finalState.cancelled,
-          elapsedMs:finalState.elapsedMs, searchNodes:finalState.nodes
+          elapsedMs:finalState.elapsedMs, searchNodes:finalState.nodes,
+          pathClassProcessed:state.pathClassificationByCode.size,
+          pathClassTotal:finalState.total,
+          pathClassificationStatus:state.pathClassificationByCode.size >= layouts.length ? 'complete' : 'partial'
         };
         $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${finalState.processed}/${finalState.total} layouts, ${Number(finalState.nodes||0).toLocaleString()} search states, ${(Number(finalState.elapsedMs||0)/1000).toFixed(1)} seconds, ${Number(finalState.foundCount||0).toLocaleString()} verified setups, ${Number(finalState.incomplete||0)} layouts not fully searched.\n`;
         if (Number.isFinite(finalState.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(finalState.reachabilityCacheHits).toLocaleString()} hits / ${Number(finalState.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(finalState.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
         if (Number.isFinite(finalState.placementIndexBuilds)) $('consoleOutput').textContent += `Reachable-placement indexes built: ${Number(finalState.placementIndexBuilds).toLocaleString()} (reused across target layouts).\n`;
         if (finalState.timedOut || finalState.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
         $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
+        $('consoleOutput').textContent += `Hidden Unique/Minimal queue-permutation classification: ${state.pathClassificationByCode.size}/${layouts.length} layouts classified.\n`;
         if (kinds.includes('combo')) {
           const twComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine === 'tetris-workout').length;
           $('consoleOutput').textContent += `Tetris Workout Combo search: ${twComboCount} reachable placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} aggregate search states across selected filters · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
         }
+        renderPathResults();
         return finalState;
       } finally {
         if (jobId && !finalState && state.targetSearchJobId === jobId) {
@@ -1943,7 +2066,7 @@
       return '';
     }
 
-    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null, animationFrames=null, useOriginalStats=true) {
+    function appendSpecialResult(kind, sourceCode, sequence, reorderedCode, verification, overviewOnly=false, sequenceLabel='Queue', queueCount=null, totalQueues=null, animationFrames=null, useOriginalStats=true, variantLimitReached=false) {
       const frameIdentity = animationFrames?.length
         ? animationFrames.map(frame => `${frame.targetIndex ?? ''}:${(frame.cells || []).map(cell => cell.join(',')).sort().join(';')}:${frame.lines ?? frame.__twLines ?? 0}:${frame.spin ?? frame.__twSpin ?? 'none'}`).join('|')
         : sequence;
@@ -1967,7 +2090,8 @@
         verification:verification || '',
         overviewOnly:!!overviewOnly,
         engine:animationFrames?.length ? 'tetris-workout' : '',
-        animationFrames:animationFrames || null
+        animationFrames:animationFrames || null,
+        variantLimitReached:!!variantLimitReached
       };
       const current = state.specialParsed[kind]?.sections?.[0]?.results || [];
       current.push(row);
@@ -2055,7 +2179,9 @@
       state.evaluationKinds = kinds;
       state.evaluationJobId = null;
       state.targetSearchCancelled = false;
-      state.evaluationStatus = {status:'running', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{}, kindStatus:Object.fromEntries(kinds.map(kind => [kind,'queued'])), kindErrors:{}, results:{}};
+      state.evaluationStatus = {status:'running', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{}, pathClassificationStatus:'running', pathClassProcessed:0, pathClassTotal:0, kindStatus:Object.fromEntries(kinds.map(kind => [kind,'queued'])), kindErrors:{}, results:{}};
+      state.pathClassificationByCode = new Map();
+      state.pathClassificationBySignature = new Map();
       state.evaluationSeen = new Set();
       state.evaluationAttempted = new Set();
       state.evaluationDiagnosticSeen = new Set();
@@ -2069,18 +2195,20 @@
 
       // Each selected filter gets an isolated native search pass; Rust shares only safe reachability/queue caches.
       const localKinds = kinds.filter(kind => ['b2b','iQuad','combo'].includes(kind));
-      if (localKinds.length) {
-        try {
-          await runTetrisWorkoutSecondLayer(runId, localKinds);
-        } catch (error) {
-          const message = error.message || String(error);
-          state.evaluationStatus = state.evaluationStatus || {};
-          state.evaluationStatus.kindStatus = {...(state.evaluationStatus.kindStatus || {}), ...Object.fromEntries(localKinds.map(kind => [kind,'error']))};
-          state.evaluationStatus.kindErrors = {...(state.evaluationStatus.kindErrors || {}), ...Object.fromEntries(localKinds.map(kind => [kind,message]))};
-          state.evaluationStatus.done = true;
-          state.evaluationStatus.status = 'error';
-          $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Tetris Workout] ERROR: ${message}\n`;
-        }
+      try {
+        // This call always includes the hidden PathClass pass, even when no
+        // visible B2B / Quad End / Combo filter is enabled.
+        await runTetrisWorkoutSecondLayer(runId, localKinds);
+      } catch (error) {
+        const message = error.message || String(error);
+        state.evaluationStatus = state.evaluationStatus || {};
+        state.evaluationStatus.pathClassificationStatus = 'error';
+        state.evaluationStatus.kindStatus = {...(state.evaluationStatus.kindStatus || {}), ...Object.fromEntries(localKinds.map(kind => [kind,'error']))};
+        state.evaluationStatus.kindErrors = {...(state.evaluationStatus.kindErrors || {}), ...Object.fromEntries(localKinds.map(kind => [kind,message]))};
+        state.evaluationStatus.done = true;
+        state.evaluationStatus.status = 'error';
+        $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}[Tetris Workout] ERROR: ${message}\n`;
+        renderPathResults();
       }
 
       // Combo is handled by its own isolated Tetris Workout search pass above.
@@ -2096,7 +2224,8 @@
         }
       }
       finalStatus.done = true;
-      const allKindsComplete = kinds.every(kind => finalStatus.kindStatus?.[kind] === 'complete');
+      const allKindsComplete = kinds.every(kind => finalStatus.kindStatus?.[kind] === 'complete')
+        && ['complete','partial'].includes(finalStatus.pathClassificationStatus);
       if (allKindsComplete) finalStatus.status = 'complete';
       else if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
       state.evaluationStatus = finalStatus;
@@ -2107,7 +2236,7 @@
       $('resultStatus').textContent += state.evaluationStatus?.cancelled || state.targetSearchCancelled ? ' · Extended checks cancelled' : ' · Extended checks complete';
       updateTabs();
       updateViewResultsButton();
-      if (state.evaluationKinds.includes(state.kind)) renderPathResults();
+      renderPathResults();
     }
 
     async function abortCurrentSearch() {
@@ -2196,6 +2325,7 @@
         const count = text.match(/\[([\d,]+)\]/);
         activeGroup.results.push({
           href,
+          _pathGroupKey: activeGroup.key,
           description: node.textContent.trim() || 'Solution',
           percent: percent ? `${percent[1]}%` : '',
           probability: percent ? Number(percent[1]) : -1,
@@ -2216,7 +2346,7 @@
             const text = (row.textContent || anchor.textContent).replace(/\s+/g,' ').trim();
             const percent = text.match(/(?:\/\s*|^)([0-9]+(?:\.[0-9]+)?)\s*%/);
             const count = text.match(/\[([\d,]+)\]/);
-            target.results.push({ href, description:anchor.textContent.trim() || 'Solution', percent:percent ? `${percent[1]}%` : '', probability:percent ? Number(percent[1]) : -1, count:count ? count[1].replace(/,/g, '') : '' });
+            target.results.push({ href, _pathGroupKey:group.key, description:anchor.textContent.trim() || 'Solution', percent:percent ? `${percent[1]}%` : '', probability:percent ? Number(percent[1]) : -1, count:count ? count[1].replace(/,/g, '') : '' });
           }
           if (target.results.length) groupMap.set(group.key, target);
         }
@@ -2235,6 +2365,76 @@
         inputSequences: sequenceMatch ? Number(sequenceMatch[1].replace(/,/g, '')) : null,
         allHref: allAnchor?.getAttribute('href') || '', sections, results
       };
+    }
+
+    function applyPathOrderClassifications() {
+      let changed = false;
+      for (const kind of ['unique','minimal']) {
+        const data = state.parsed[kind];
+        if (!data) continue;
+        const groups = new Map();
+        for (const result of data.results || []) {
+          const code = extractFumenCode(result.href);
+          const byCode = state.pathClassificationByCode.get(code);
+          let signature = result._layoutSignature || '';
+          if (!signature && code) {
+            signature = staticPlacementSignature(code);
+            result._layoutSignature = signature;
+          }
+          const classification = byCode || (signature ? state.pathClassificationBySignature.get(signature) : null);
+          const nextKey = classification
+            ? (classification.noLineClear ? 'no-clear' : 'with-clear')
+            : (result._pathGroupKey || 'solutions');
+          if (result._pathGroupKey !== nextKey) changed = true;
+          result._pathGroupKey = nextKey;
+          if (classification?.steps?.length && classification.steps.at(-1)?.allClear) {
+            result.animationFrames = classification.steps;
+            result.engine = 'tetris-workout';
+            result.sequenceLabel = classification.noLineClear ? 'No-line-clear placement order' : 'Placement order with earlier line clear';
+          }
+          const title = nextKey === 'no-clear' ? 'No line clear'
+            : nextKey === 'with-clear' ? 'With line clear' : 'Solutions';
+          if (!groups.has(nextKey)) groups.set(nextKey, {key:nextKey, title, results:[]});
+          groups.get(nextKey).results.push(result);
+        }
+        const order = ['no-clear','with-clear'];
+        data.sections = [...groups.values()].sort((a,b) => {
+          const ai = order.indexOf(a.key), bi = order.indexOf(b.key);
+          return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+        });
+        data.results = data.sections.flatMap(group => group.results);
+        data.total = data.results.length;
+      }
+      return changed;
+    }
+
+    function refreshPathSearchProgress() {
+      const data = state.specialParsed[state.kind] || state.parsed[state.kind];
+      if (!data || !state.evaluationStatus) return;
+      const pathStatus = state.evaluationStatus.pathClassificationStatus;
+      const processed = Number(state.pathClassificationByCode?.size || 0);
+      const total = Number(state.evaluationStatus.pathClassTotal || state.evaluationStatus.totalCandidates || 0);
+      const pathSuffix = pathStatus === 'running'
+        ? ` · queue-permutation grouping ${processed.toLocaleString()} / ${total.toLocaleString()}`
+        : pathStatus === 'partial'
+          ? ` · queue-permutation grouping partial (${processed.toLocaleString()} / ${total.toLocaleString()})`
+          : pathStatus === 'complete'
+            ? ' · queue-permutation grouping complete'
+            : '';
+
+      if (state.specialParsed[state.kind]) {
+        const running = ['queued','running'].includes(state.evaluationStatus.kindStatus?.[state.kind]);
+        if (running) {
+          const orders = Number(state.evaluationStatus.checkedOrdersByKind?.[state.kind] || 0);
+          $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified reachable placement orders · checking ${Number(state.evaluationStatus.processedByKind?.[state.kind] || 0).toLocaleString()} / ${Number(state.evaluationStatus.totalCandidates || 0).toLocaleString()} candidates · ${orders.toLocaleString()} search states${pathSuffix}`;
+        } else if (pathSuffix) {
+          const existing = $('resultSubheading').textContent.replace(/ · queue-permutation grouping .*$/, '');
+          $('resultSubheading').textContent = `${existing}${pathSuffix}`;
+        }
+      } else {
+        const base = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
+        $('resultSubheading').textContent = `${base}${pathSuffix}`;
+      }
     }
 
     function fumenViewerUrl(href) {
@@ -2322,16 +2522,16 @@
         }
       }
       const stepLabel = page.__twLabel || (page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state'));
-      let lineLabel = '';
-      if (Number(page.__twLines || 0) > 0) lineLabel = ` · ${Number(page.__twLines)}-line clear`;
-      else if (page.operation && page.__twLines == null) {
-        try {
-          const applied = applyFumenOperation(field, page);
-          if (applied.lines > 0) lineLabel = ` · ${applied.lines}-line clear`;
-        } catch (_) {}
+      let replay = null;
+      if (page.operation && (page.__twLines == null || page.__twAllClear == null)) {
+        try { replay = applyFumenOperation(field, page); } catch (_) {}
       }
-      const allClearLabel = page.__twAllClear ? ' · Perfect Clear' : '';
-      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}${allClearLabel}`;
+      const lines = Number(page.__twLines ?? replay?.lines ?? 0);
+      const allClear = page.__twAllClear ?? replay?.perfectClear ?? false;
+      const lineLabel = lines > 0 ? ` · ${lines}-line clear` : '';
+      const allClearLabel = allClear ? ' · Perfect Clear' : '';
+      const mismatchLabel = page.__twReplayMismatch ? ' · Fumen replay mismatch' : '';
+      preview.metaLabel.textContent = `Step ${preview.index + 1}/${preview.pages.length} · ${stepLabel}${lineLabel}${allClearLabel}${mismatchLabel}`;
       preview.progressFill.style.width = `${((preview.index + 1) / preview.pages.length) * 100}%`;
       if (preview.playButton) {
         preview.playButton.textContent = preview.playing ? 'Ⅱ' : '▶';
@@ -2447,6 +2647,14 @@
     function buildTetrisWorkoutFumen(frames, targetCode) {
       if (!Array.isArray(frames) || !frames.length) return extractFumenCode(targetCode || '');
       if (!editorCodecReady) return '';
+      const finalFrame = frames[frames.length - 1];
+      if (!(finalFrame?.allClear ?? finalFrame?.__twAllClear)) {
+        throw new Error('The final placement frame is not marked as a Perfect Clear; refusing to export a fabricated empty end page.');
+      }
+      const targetAnalysis = analyzeSolutionFumen(extractFumenCode(targetCode || ''));
+      if (!targetAnalysis.ok || !targetAnalysis.perfectClear) {
+        throw new Error('The source target Fumen does not independently replay to a Perfect Clear.');
+      }
       const codec = window.PCFinderFumenCodec;
       const targetPages = codec.decoder.decode(extractFumenCode(targetCode));
       const templates = targetPages.filter(page => page?.operation && page.flags?.lock !== false);
@@ -2515,11 +2723,16 @@
           const expected = normalizeCell(expectedRows[y]?.[x] || '_');
           if (normalizeCell(decodedField.at(x,y)) !== expected) throw new Error(`Fumen round-trip changed the pre-lock field at step ${i+1}, cell ${x},${y}.`);
         }
+        const expectedAllClear = !!(frames[i].allClear ?? frames[i].__twAllClear);
+        const afterPage = decoded[i+1];
+        if (!afterPage?.field || fieldIsEmpty(afterPage.field) !== expectedAllClear) {
+          throw new Error(`Fumen round-trip changed the Perfect Clear state after step ${i+1}.`);
+        }
       }
       return encoded;
     }
 
-    function renderTetrisWorkoutBoard(animationFrames, targetCode) {
+    function renderTetrisWorkoutBoard(animationFrames, targetCode, previewKey='') {
       const wrap = document.createElement('div');
       wrap.className = 'solution-preview-wrap';
       if (!Array.isArray(animationFrames) || !animationFrames.length) return renderStaticTargetBoard(targetCode);
@@ -2571,7 +2784,8 @@
         overviewPane.append(overviewCaption, overviewBoard);
         wrap.append(animationPane, overviewPane);
 
-        const preview = {pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true};
+        const saved = savedPreviewState(previewKey, frames.length);
+        const preview = {key:previewKey, pages:frames, index:saved.index, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:saved.playing};
         state.solutionPreviews.push(preview);
         previous.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index - 1); });
         next.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index + 1); });
@@ -2586,7 +2800,30 @@
       return wrap;
     }
 
-    function renderSolutionBoard(code) {
+    function annotateFumenPlaybackFrames(frames, decodedPages=frames, replaySteps=null) {
+      // Use the same replay analysis as Path filtering. Also cross-check each
+      // lock against the Fumen's next stored board state, including the final
+      // field-only page emitted by the Rust Path encoder.
+      for (let i=0; i<(frames || []).length; i++) {
+        const page = frames[i];
+        if (!page?.operation || !page.field || typeof page.field.at !== 'function') continue;
+        const replayStep = replaySteps?.[i];
+        const applied = applyFumenOperation(page.field, page);
+        const pageIndex = decodedPages.indexOf(page);
+        const nextPage = pageIndex >= 0 ? decodedPages.slice(pageIndex + 1).find(candidate => candidate?.field && typeof candidate.field.at === 'function') : null;
+        const storedAfterState = nextPage ? fieldMatrix(nextPage.field) : null;
+        const expectedMatrix = applied.matrix;
+        const stateMatches = !storedAfterState || matricesEqual(expectedMatrix, storedAfterState);
+        page.__twLines = replayStep?.lines ?? applied.lines;
+        const replayAllClear = replayStep?.perfectClear ?? applied.perfectClear;
+        page.__twAllClear = stateMatches && (storedAfterState ? storedAfterState.every(row => row.every(cell => !cell)) : replayAllClear);
+        page.__twReplayMismatch = !stateMatches;
+        page.__twLabel = `${page.operation.type} piece`;
+      }
+      return frames;
+    }
+
+    function renderSolutionBoard(code, previewKey='') {
       const wrap = document.createElement('div');
       wrap.className = 'solution-preview-wrap';
       if (!editorCodecReady || !code) {
@@ -2600,7 +2837,10 @@
         const pages = window.PCFinderFumenCodec.decoder.decode(code);
         if (!pages.length) throw new Error('No pages');
         const placementPages = pages.filter(page => page && page.operation && page.flags?.lock !== false);
-        const frames = placementPages.length ? placementPages : [pages[pages.length - 1]];
+        const replay = analyzeSolutionFumen(code);
+        const frames = placementPages.length
+          ? annotateFumenPlaybackFrames(placementPages, pages, replay.ok ? replay.steps : null)
+          : [pages[pages.length - 1]];
 
         const animationPane = document.createElement('div');
         animationPane.className = 'solution-animation-pane';
@@ -2645,7 +2885,8 @@
         overviewPane.append(overviewBoard);
         wrap.append(animationPane, overviewPane);
 
-        const preview = { pages:frames, index:0, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:true };
+        const saved = savedPreviewState(previewKey, frames.length);
+        const preview = { key:previewKey, pages:frames, index:saved.index, board, boardRowCount:EDITOR_HEIGHT, metaLabel, progressFill, playButton, playing:saved.playing };
         state.solutionPreviews.push(preview);
         previous.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index - 1); });
         next.addEventListener('click', () => { setSolutionPreviewPlaying(preview, false); setSolutionPreviewPage(preview, preview.index + 1); });
@@ -2686,6 +2927,12 @@
       const matrix = Array.from({length:23}, () => Array(10).fill(false));
       for (let y=0; y<23; y++) for (let x=0; x<10; x++) matrix[y][x] = !!pieceColorKey(field.at(x,y));
       return matrix;
+    }
+
+    function fieldIsEmpty(field) {
+      if (!field || typeof field.at !== 'function') return false;
+      for (let y=0; y<23; y++) for (let x=0; x<10; x++) if (pieceColorKey(field.at(x,y))) return false;
+      return true;
     }
 
     function matricesEqual(a,b) {
@@ -2813,16 +3060,23 @@
           // strong immobility or T-corner evidence as possible spins rather
           // than falsely rejecting valid All-Spin+ B2B paths.
           const spin = rotationEntry && (immobile || tSpinCorners);
-          const nextPage = opPages[i+1];
-          if (nextPage) {
-            const nextField = nextPage.field;
-            if (!nextField || !matricesEqual(applied.matrix, fieldMatrix(nextField))) {
-              throw new Error('Fumen page transition could not be replay-verified.');
-            }
+          const pageIndex = pages.indexOf(page);
+          const nextStoredPage = pageIndex >= 0
+            ? pages.slice(pageIndex + 1).find(candidate => candidate?.field && typeof candidate.field.at === 'function')
+            : null;
+          if (nextStoredPage && !matricesEqual(applied.matrix, fieldMatrix(nextStoredPage.field))) {
+            throw new Error(`Fumen page transition after step ${i+1} does not match its replayed lock and line clear.`);
           }
           steps.push({ type:operation.type, lines:applied.lines, spin, rotationEntry, immobile, tSpinCorners, perfectClear:applied.perfectClear, rotation:operation.rotation });
         }
         if (!steps.length) throw new Error('No usable placement steps in Fumen.');
+        const finalPage = pages[pages.length - 1];
+        if (finalPage && (!finalPage.operation || finalPage.flags?.lock === false)) {
+          const storedFinalEmpty = fieldIsEmpty(finalPage.field);
+          if (storedFinalEmpty !== steps[steps.length - 1].perfectClear) {
+            throw new Error('Fumen terminal field disagrees with the replayed final Perfect Clear state.');
+          }
+        }
         let comboStarted = false;
         let comboPreserving = true;
         let b2bStarted = false;
@@ -2885,9 +3139,18 @@
       };
     }
 
+    function resultHasVerifiedPerfectClear(result) {
+      if (!editorCodecReady) return false;
+      const code = extractFumenCode(result?.href || result?.sourceCode || '');
+      if (!code) return false;
+      if (!result._pcReplayAnalysis) result._pcReplayAnalysis = analyzeSolutionFumen(code);
+      return !!(result._pcReplayAnalysis.ok && result._pcReplayAnalysis.perfectClear);
+    }
+
     function resultPassesFilters(result, filters) {
-      if (!filters.length) return true;
       const code = extractFumenCode(result.href);
+      if (!resultHasVerifiedPerfectClear(result)) return false;
+      if (!filters.length) return true;
       // Duplicate-piece filtering depends only on the multiset of placement
       // operations. It must not require the target Fumen pages to replay in
       // their stored order (especially for Cover-verified target layouts).
@@ -2916,9 +3179,172 @@
       });
     }
 
-    function renderPathResults() {
-      stopSolutionPreviewAnimation();
+    function beginPreviewRefresh() {
+      const saved = new Map();
+      for (const preview of state.solutionPreviews || []) {
+        if (!preview.key) continue;
+        saved.set(preview.key, {index:preview.index, playing:preview.playing});
+      }
+      state.previewStateCache = saved;
       state.solutionPreviews = [];
+    }
+
+    function savedPreviewState(key, pageCount) {
+      const saved = key ? state.previewStateCache?.get(key) : null;
+      if (!saved) return {index:0, playing:true};
+      return {index:Math.max(0,Math.min(pageCount - 1, saved.index)), playing:!!saved.playing};
+    }
+
+    function finishPreviewRefresh() {
+      state.previewStateCache = null;
+      // Keep the existing shared animation interval alive across incremental
+      // result renders. Newly-added previews join its next tick; existing
+      // previews retain their frame and paused/playing state.
+      startSolutionPreviewAnimation();
+      refreshPathSearchProgress();
+    }
+
+    function resultLayoutCode(result) {
+      return extractFumenCode(result?.sourceCode || result?.href || '');
+    }
+
+    function fumenPlacementOrderKey(code) {
+      if (!editorCodecReady || !code) return code || '';
+      try {
+        const pages = window.PCFinderFumenCodec.decoder.decode(code);
+        return pages.filter(page => page?.operation && page.flags?.lock !== false).map(page => {
+          const cells = page.mino().positions().map(pos => `${pos.x},${pos.y}`).sort().join(';');
+          return `${page.operation.type}:${cells}`;
+        }).join('|');
+      } catch (_) { return code; }
+    }
+
+    function workoutPlacementOrderKey(frames) {
+      return (frames || []).map(frame => {
+        const cells = (frame.cells || []).map(([x,y]) => `${x},${y}`).sort().join(';');
+        return `${frame.type || frame.operation?.type || frame.pieceType}:${cells}`;
+      }).join('|');
+    }
+
+    function collectLayoutVariants(clickedResult) {
+      const targetCode = resultLayoutCode(clickedResult);
+      const signature = staticPlacementSignature(targetCode);
+      const variantsByOrder = new Map();
+      const add = (category, result, previewMode, codeOverride='') => {
+        const code = codeOverride || resultLayoutCode(result);
+        const candidateSignature = staticPlacementSignature(code || targetCode);
+        if (signature && candidateSignature && candidateSignature !== signature) return;
+        if (category === 'Path' && !resultHasVerifiedPerfectClear(result)) return;
+        const frames = previewMode === 'workout' ? result.animationFrames : null;
+        const orderKey = frames?.length ? workoutPlacementOrderKey(frames) : fumenPlacementOrderKey(code);
+        const key = orderKey || code;
+        if (!key) return;
+        const orderLabel = frames?.length
+          ? frames.map(frame => frame.type).join(' → ')
+          : (code ? (() => { try { return window.PCFinderFumenCodec.decoder.decode(code).filter(page => page?.operation && page.flags?.lock !== false).map(page => page.operation.type).join(' → '); } catch (_) { return ''; } })() : '');
+        const existing = variantsByOrder.get(key);
+        if (existing) {
+          existing.categories.add(category);
+          existing.variantLimitReached ||= !!result.variantLimitReached;
+          // Prefer the native replay where it exists: it includes movement
+          // frames and carries explicit per-frame Perfect Clear verification.
+          if (previewMode === 'workout' && frames?.length && existing.previewMode !== 'workout') {
+            Object.assign(existing, {result, code, previewMode, frames, orderLabel});
+          }
+          return;
+        }
+        variantsByOrder.set(key, {categories:new Set([category]), result, code, previewMode, frames, orderLabel, variantLimitReached:!!result.variantLimitReached});
+      };
+
+      // Minimal and Unique are two views of the same Path result family.
+      for (const kind of ['minimal','unique']) {
+        for (const result of state.parsed[kind]?.results || []) {
+          add('Path', result, 'fumen', resultLayoutCode(result));
+        }
+      }
+      // Collect every retained native variant, regardless of which filter
+      // produced it. The UI must not special-case Quad End.
+      for (const [kind, data] of Object.entries(state.specialParsed || {})) {
+        const label = kind === 'b2b' ? 'B2B' : kind === 'combo' ? 'Combo' : kind === 'iQuad' ? 'Quad End' : kind;
+        for (const layout of data?.results || []) {
+          const variants = Array.isArray(layout.layoutVariants) && layout.layoutVariants.length ? layout.layoutVariants : [layout];
+          for (const result of variants) add(label, result, result.animationFrames?.length ? 'workout' : 'fumen', result.sourceCode || resultLayoutCode(result));
+        }
+      }
+
+      // Also expose the queue-compatible representative order used to classify
+      // this layout. It may differ from the original Solution Finder ordering.
+      const classification = state.pathClassificationByCode.get(targetCode)
+        || (signature ? state.pathClassificationBySignature.get(signature) : null);
+      if (classification?.steps?.length) {
+        const synthetic = {href:targetCode,sourceCode:targetCode,animationFrames:classification.steps};
+        add(classification.noLineClear ? 'Queue-compatible · no earlier clear' : 'Queue-compatible · earlier clear', synthetic, 'workout', targetCode);
+      }
+
+      if (!variantsByOrder.size && clickedResult) {
+        add(state.kind === 'b2b' ? 'B2B' : state.kind === 'combo' ? 'Combo' : state.kind === 'iQuad' ? 'Quad End' : 'Path', clickedResult, clickedResult.animationFrames?.length ? 'workout' : 'fumen', targetCode);
+      }
+      return [...variantsByOrder.values()].map(variant => ({...variant, categories:[...variant.categories]}));
+    }
+
+    function closeLayoutVariants() {
+      $('variantsModal').classList.add('hidden');
+      state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
+    }
+
+    function openLayoutVariants(result) {
+      const variants = collectLayoutVariants(result);
+      const targetCode = resultLayoutCode(result);
+      const categories = [...new Set(variants.flatMap(variant => variant.categories))];
+      const categoryCounts = categories.map(category => `${category} ${variants.filter(variant => variant.categories.includes(category)).length}`);
+      const cappedCategories = [...new Set(variants.filter(variant => variant.variantLimitReached).flatMap(variant => variant.categories.filter(category => ['B2B','Combo','Quad End'].includes(category))))];
+      $('variantModalTitle').textContent = 'Layout variants';
+      $('variantModalSummary').textContent = `${variants.length.toLocaleString()} distinct placement order${variants.length === 1 ? '' : 's'} · ${categoryCounts.join(' / ') || 'Path'}`;
+      $('variantModalNote').textContent = cappedCategories.length
+        ? `Variant cap reached for ${cappedCategories.join(', ')} (32 retained for that filter); more orders may exist. Available variants include Minimal/Unique Path results and the queue-compatible PathClass witness.`
+        : 'Distinct placement orders returned for this target layout across Path, B2B, Combo, Quad End, and the queue-compatible PathClass witness. Path entries come from the Minimal/Unique results returned by the main Path search.';
+      const grid = $('variantModalGrid');
+      grid.replaceChildren();
+      state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
+      variants.forEach((variant, index) => {
+        const entry = document.createElement('article');
+        entry.className = 'variant-entry';
+        const header = document.createElement('div');
+        header.className = 'variant-entry-head';
+        const kind = document.createElement('span');
+        kind.className = 'variant-entry-kind';
+        kind.textContent = variant.categories.join(' · ');
+        const title = document.createElement('span');
+        title.className = 'variant-entry-title';
+        title.textContent = variant.orderLabel || `Variant ${index + 1}`;
+        header.append(kind,title);
+        entry.append(header);
+        const previewKey = `variant:${targetCode}:${variant.categories.join('+')}:${index}:${variant.orderLabel}`;
+        const preview = variant.previewMode === 'workout' && variant.frames?.length
+          ? renderTetrisWorkoutBoard(variant.frames, targetCode, previewKey)
+          : renderSolutionBoard(variant.code || targetCode, previewKey);
+        entry.append(preview);
+        const links = document.createElement('div');
+        links.className = 'variant-entry-links';
+        let fumenCode = variant.code || targetCode;
+        if (variant.previewMode === 'workout' && variant.frames?.length) {
+          try { fumenCode = buildTetrisWorkoutFumen(variant.frames, targetCode) || fumenCode; } catch (_) {}
+        }
+        if (fumenCode) {
+          const jp = document.createElement('a'); jp.href = fumenViewerUrl(fumenCode); jp.target = '_blank'; jp.rel = 'noopener'; jp.textContent = 'Open Fumen (JP)';
+          const hd = document.createElement('a'); hd.href = `https://harddrop.com/fumen/#?${fumenCode}`; hd.target = '_blank'; hd.rel = 'noopener'; hd.textContent = 'Open in Harddrop';
+          links.append(jp,hd);
+        } else links.textContent = 'Fumen unavailable';
+        entry.append(links);
+        grid.append(entry);
+      });
+      $('variantsModal').classList.remove('hidden');
+      startSolutionPreviewAnimation();
+    }
+
+    function renderPathResults() {
+      if (!$('variantsModal').classList.contains('hidden')) closeLayoutVariants();
+      beginPreviewRefresh();
       const data = state.specialParsed[state.kind] || state.parsed[state.kind];
       const grid = $('solutionGrid');
       grid.replaceChildren();
@@ -2950,6 +3376,7 @@
         }
         $('loadMoreButton').classList.add('hidden');
         $('filterSummary').textContent = 'No results to filter';
+        finishPreviewRefresh();
         return;
       }
       const specialRunning = !!state.specialParsed[state.kind] && ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[state.kind]);
@@ -2960,12 +3387,26 @@
         $('resultSubheading').textContent = 'Searching alternative reachable placement orders…';
         $('solutionGrid').innerHTML = '<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Tetris Workout search is active</div>';
         $('loadMoreButton').classList.add('hidden');
+        finishPreviewRefresh();
         return;
       }
-      const noClear = data.sections.find(group => group.key === 'no-clear');
-      const withClear = data.sections.find(group => group.key === 'with-clear');
-      const topProbability = data.results.reduce((max,r)=>Math.max(max,r.probability ?? -1),-1);
       const specialSearch = !!state.specialParsed[state.kind];
+      const isMainPathSearch = !specialSearch && ['minimal','unique'].includes(state.kind);
+      let rejectedPathCount = 0;
+      const sectionsForDisplay = data.sections.map(group => {
+        if (!isMainPathSearch) return group;
+        const verified = group.results.filter(result => {
+          const ok = resultHasVerifiedPerfectClear(result);
+          if (!ok) rejectedPathCount++;
+          return ok;
+        });
+        return {...group, results:verified};
+      });
+      const displayedResults = sectionsForDisplay.flatMap(group => group.results);
+      const displayedResultCount = displayedResults.length;
+      const noClear = sectionsForDisplay.find(group => group.key === 'no-clear');
+      const withClear = sectionsForDisplay.find(group => group.key === 'with-clear');
+      const topProbability = displayedResults.reduce((max,r)=>Math.max(max,r.probability ?? -1),-1);
       if (specialSearch) {
         const checked = state.evaluationStatus?.checkedOrdersByKind?.[state.kind] || 0;
         const processed = state.evaluationStatus?.processedByKind?.[state.kind] || 0;
@@ -2973,12 +3414,12 @@
         const elapsed = Number(state.evaluationStatus?.elapsedMs || 0) / 1000;
         $('resultMetrics').innerHTML = `
           <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Reachable placement orders</div></div>
-          <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Candidate layouts checked</div></div>
+          <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Target layouts finished</div></div>
           <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Search states (all selected filters)</div></div>
           <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Second-layer time</div></div>`;
       } else {
         $('resultMetrics').innerHTML = `
-          <div class="metric"><div class="metric-value">${data.total.toLocaleString()}</div><div class="metric-label">${state.kind} solutions</div></div>
+          <div class="metric"><div class="metric-value">${displayedResultCount.toLocaleString()}</div><div class="metric-label">${state.kind} PC-verified solutions</div></div>
           <div class="metric"><div class="metric-value">${data.inputSequences != null ? data.inputSequences.toLocaleString() : '—'}</div><div class="metric-label">Queues checked</div></div>
           <div class="metric"><div class="metric-value">${(noClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">Without line clears</div></div>
           <div class="metric"><div class="metric-value">${(withClear?.results.length || 0).toLocaleString()}</div><div class="metric-label">With line clears</div></div>
@@ -2996,9 +3437,9 @@
           ? `Search failed${searchError ? `: ${searchError}` : ''}`
           : data.results.length === 0 && !running && !partial && kindStatus === 'complete'
             ? 'Search complete · no reachable placement order matched the fully explored target layouts.'
-            : `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'placement order' : 'placement orders'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} search states across selected filters` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
+            : `${data.results.length.toLocaleString()} verified target layout${data.results.length === 1 ? '' : 's'} · ${data.results.reduce((sum,result) => sum + (result.layoutVariantCount || 1), 0).toLocaleString()} retained placement-order variant${data.results.reduce((sum,result) => sum + (result.layoutVariantCount || 1), 0) === 1 ? '' : 's'}${running ? ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished · ${orders.toLocaleString()} search states across selected filters` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished`}${partial ? ' · partial search; unresolved targets remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
       } else {
-        $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
+        $('resultSubheading').textContent = `${displayedResultCount.toLocaleString()} replay-verified PC results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
       if (data.allHref) {
         const allCode = extractFumenCode(data.allHref);
@@ -3008,10 +3449,18 @@
       } else { $('allSolutionsLink').classList.add('hidden'); $('allSolutionsHarddropLink').classList.add('hidden'); }
 
       const activeFilters = getActiveSolutionFilters();
+      if (rejectedPathCount) {
+        const warning = document.createElement('div');
+        warning.className = 'notice error';
+        warning.textContent = !editorCodecReady
+          ? `${rejectedPathCount.toLocaleString()} Path result(s) are hidden because the Fumen codec is unavailable, so their Perfect Clear state cannot be verified. Reload with an internet connection to enable Fumen validation.`
+          : `${rejectedPathCount.toLocaleString()} Path result(s) were excluded because their Fumen replay failed validation or did not finish on an empty board. These are not treated as verified Perfect Clear solutions.`;
+        grid.append(warning);
+      }
       let matched = 0;
       let unknown = 0;
       const filteredByGroup = new Map();
-      for (const group of data.sections) {
+      for (const group of sectionsForDisplay) {
         if (!activeFilters.length) {
           filteredByGroup.set(group.key, group.results);
           matched += group.results.length;
@@ -3027,11 +3476,11 @@
         matched += filtered.length;
       }
       $('filterSummary').textContent = activeFilters.length
-        ? `${matched.toLocaleString()} / ${data.results.length.toLocaleString()} match${unknown ? ` · ${unknown.toLocaleString()} not analyzable` : ''}`
+        ? `${matched.toLocaleString()} / ${displayedResultCount.toLocaleString()} match${unknown ? ` · ${unknown.toLocaleString()} not analyzable` : ''}`
         : 'All solutions';
 
       let anyMore = false;
-      for (const group of data.sections) {
+      for (const group of sectionsForDisplay) {
         const filteredResults = filteredByGroup.get(group.key) || [];
         const category = document.createElement('section');
         category.className = 'result-category';
@@ -3066,6 +3515,9 @@
           const article = document.createElement('article');
           const perfectCoverage = Number(r.probability) >= 99.999;
           article.className = `solution-card${perfectCoverage ? ' perfect-coverage' : ''}`;
+          article.tabIndex = 0;
+          article.setAttribute('role','button');
+          article.setAttribute('aria-label','Show all placement-order variants for this target layout');
           const top = document.createElement('div');
           top.className = 'solution-top';
           const name = document.createElement('div');
@@ -3085,11 +3537,16 @@
           coverageTrack.append(coverageFill);
           const sequenceCount = document.createElement('div');
           sequenceCount.className = 'solution-count';
-          sequenceCount.textContent = r.engine === 'tetris-workout' ? `${r.animationFrames?.length || 0} placements · movement path found` : (r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable');
-          sequenceCount.title = r.engine === 'tetris-workout' ? 'Tetris Workout found a reachable placement path for every piece in this target layout.' : 'Successful queues / total queues checked (cov#)';
+          sequenceCount.textContent = r.engine === 'tetris-workout'
+            ? `${r.layoutVariantCount > 1 ? `${r.layoutVariantCount} placement-order variants · ` : ''}${r.animationFrames?.length || 0} placements · movement path found`
+            : (r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable');
+          sequenceCount.title = r.engine === 'tetris-workout' ? 'One card represents this target layout; click it to inspect every retained placement-order variant.' : 'Successful queues / total queues checked (cov#)';
           stats.append(probability,coverageTrack,sequenceCount);
           top.append(name,stats);
-          article.append(top, r.animationFrames?.length ? renderTetrisWorkoutBoard(r.animationFrames, extractFumenCode(r.sourceCode || r.href)) : (r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href))));
+          const previewKey = r.engine === 'tetris-workout'
+            ? `tw:${r.kind}|${r.sourceCode || r.href}|${r.sequence || name.textContent}`
+            : `path:${state.kind}|${extractFumenCode(r.href)}`;
+          article.append(top, r.animationFrames?.length ? renderTetrisWorkoutBoard(r.animationFrames, extractFumenCode(r.sourceCode || r.href), previewKey) : (r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href), previewKey)));
           const foot = document.createElement('div');
           foot.className = 'solution-foot';
           const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
@@ -3111,7 +3568,20 @@
           } else {
             const unavailable = document.createElement('span'); unavailable.textContent = 'Fumen unavailable'; foot.append(unavailable);
           }
+          const variantsHint = document.createElement('span');
+          variantsHint.className = 'solution-variant-hint';
+          variantsHint.textContent = 'View layout variants';
+          foot.append(variantsHint);
           article.append(foot);
+          const openVariants = () => openLayoutVariants(r);
+          article.addEventListener('click', event => {
+            if (event.target.closest('a,button,input,select,textarea')) return;
+            openVariants();
+          });
+          article.addEventListener('keydown', event => {
+            if (event.target !== article) return;
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openVariants(); }
+          });
           cards.append(article);
         });
         category.append(cards);
@@ -3119,7 +3589,7 @@
       }
       $('loadMoreButton').classList.toggle('hidden', !anyMore);
       $('loadMoreButton').textContent = 'Show more results';
-      startSolutionPreviewAnimation();
+      finishPreviewRefresh();
     }
 
     function extractPercentMetric(text) {
@@ -3166,8 +3636,10 @@
     $('abortSearchButton').addEventListener('click', abortCurrentSearch);
     $('closeResultsButton').addEventListener('click', hideResultArea);
     $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) hideResultArea(); });
+    $('closeVariantsButton').addEventListener('click', closeLayoutVariants);
+    $('variantsModal').addEventListener('click', event => { if (event.target === $('variantsModal')) closeLayoutVariants(); });
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { hideResultArea(); $('profileModal').classList.add('hidden'); }
+      if (event.key === 'Escape') { closeLayoutVariants(); hideResultArea(); $('profileModal').classList.add('hidden'); }
     });
     $('cancelSetupButton').addEventListener('click', () => $('setupModal').classList.add('hidden'));
     $('manualPatternToggle').addEventListener('change', () => {

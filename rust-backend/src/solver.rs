@@ -40,6 +40,9 @@ pub struct SolverResult {
 struct PathStep {
     placement: BlPlacement,
     lines: u8,
+    /// Whether this lock plus its line clears left the board completely empty.
+    /// This is recorded on every Path step, matching Tetris Workout's allClear.
+    all_clear: bool,
     geometry: Option<GeometryPlacement>,
 }
 
@@ -1255,6 +1258,7 @@ fn run_path(
 
     let mut fumen_results: Vec<(String, String, Option<usize>, Option<f64>, bool, bool)> = Vec::new();
     let mut fumen_omitted = 0usize;
+    let mut fumen_errors = Vec::new();
     for (index, (steps, matched, _)) in results.iter().enumerate() {
         match encode_path_fumen(page, steps) {
             Ok(code) => {
@@ -1266,7 +1270,10 @@ fn run_path(
                 let has_prior_clear = has_prior_line_clear(&line_counts);
                 fumen_results.push((code, label, count, probability, has_prior_clear, minimal_indices.contains(&index)));
             }
-            Err(_) => fumen_omitted += 1,
+            Err(error) => {
+                fumen_omitted += 1;
+                if fumen_errors.len() < 3 { fumen_errors.push(error); }
+            },
         }
     }
 
@@ -1326,7 +1333,10 @@ fn run_path(
     }
     console.push_str(&format!("Visited geometry states = {total_states}\n"));
     if output_cap_reached { console.push_str(&format!("WARNING: the global path-output cap ({MAX_TOTAL_PATHS}) was reached; additional layouts may have been omitted.\n")); }
-    if fumen_omitted > 0 { console.push_str(&format!("WARNING: {fumen_omitted} path(s) were found but could not be exported because an operation exceeded the 23-row Fumen field.\n")); }
+    if fumen_omitted > 0 {
+        console.push_str(&format!("WARNING: {fumen_omitted} path(s) were omitted because their Fumen could not be encoded or did not replay to a Perfect Clear.\n"));
+        for error in &fumen_errors { console.push_str(&format!("  Fumen validation: {error}\n")); }
+    }
     if cancel.load(Ordering::Relaxed) { console.push_str("Search cancelled by user. Results are incomplete.\n"); }
     Ok(SolverResult { console, path_html: Some(unique_html), minimal_html: Some(minimal_html), queue_outcomes: Some(queue_outcomes) })
 }
@@ -1664,6 +1674,7 @@ impl GeometrySearch<'_> {
                 // Keep Bitris' canonical reachable orientation for Fumen output.
                 placement: reachable_placement,
                 lines: full_rows.len().min(4) as u8,
+                all_clear: next_board.is_empty(),
                 geometry: Some(operation),
             };
             for (suffix_order, suffix_path) in child_suffixes.iter() {
@@ -2390,6 +2401,10 @@ impl SearchContext<'_> {
 
 
     fn record_solution(&mut self, path: &[PathStep], last_hold: Option<char>) -> bool {
+        // A Path result is a PC only when the final lock explicitly carries the
+        // same all-clear invariant used by Tetris Workout, not merely because a
+        // caller happened to reach this terminal function with an empty board.
+        if !path.last().map(|step| step.all_clear).unwrap_or(false) { return false; }
         // Unique Path results are target placement sets, not chronological
         // permutations. Deduplicate as soon as a result is found so equivalent
         // orders do not consume the per-queue output cap or extra memory.
@@ -2510,11 +2525,14 @@ impl SearchContext<'_> {
             path.push(PathStep {
                 placement: *placement,
                 lines: full_rows.len().min(4) as u8,
+                all_clear: next_board.is_empty(),
                 geometry,
             });
             let next_placed = placed + 1;
             let success = if next_placed == self.needed {
-                if next_board.is_empty() { self.record_solution(path, java_last_hold) } else { false }
+                if path.last().map(|step| step.all_clear).unwrap_or(false) && next_board.is_empty() {
+                    self.record_solution(path, java_last_hold)
+                } else { false }
             } else if next_index < self.queue.len() {
                 self.search(next_board, self.queue[next_index], next_index + 1, next_hold, next_placed, next_row_map_valid, &next_row_map, path)
             } else if self.allow_hold {
@@ -2664,6 +2682,9 @@ fn collect_valid_build_orders(
 }
 
 fn encode_path_fumen(start: &fumen::Page, steps: &[PathStep]) -> Result<String, String> {
+    if steps.is_empty() || !steps.last().map(|step| step.all_clear).unwrap_or(false) {
+        return Err("Path does not carry a verified final Perfect Clear step.".into());
+    }
     let mut fumen = Fumen::default();
     {
         let first = fumen.add_page();
@@ -2706,7 +2727,32 @@ fn encode_path_fumen(start: &fumen::Page, steps: &[PathStep]) -> Result<String, 
     }
     // Add a final empty-operation page so viewers can show the completed PC field.
     fumen.add_page();
-    Ok(fumen.encode())
+    let encoded = fumen.encode();
+
+    // Treat the Fumen serialization as a second, independent PC invariant.
+    // The Path search already solved an empty Board64, but a coordinate or
+    // encoder mismatch must never be exported as a supposedly valid PC.
+    let decoded = Fumen::decode(&encoded)
+        .map_err(|error| format!("Could not replay the encoded Path Fumen: {error}"))?;
+    if decoded.pages.len() != steps.len() + 1 {
+        return Err(format!("Encoded Path Fumen has {} pages for {} placements.", decoded.pages.len(), steps.len()));
+    }
+    for (step_index, step) in steps.iter().enumerate() {
+        let after_page = &decoded.pages[step_index + 1];
+        let serialized_all_clear = after_page.field.iter().flatten().all(|cell| *cell == CellColor::Empty);
+        if serialized_all_clear != step.all_clear {
+            return Err(format!(
+                "Encoded Path Fumen Perfect Clear state disagrees after step {} (search={}, Fumen={}).",
+                step_index + 1, step.all_clear, serialized_all_clear
+            ));
+        }
+    }
+    let final_page = decoded.pages.last()
+        .ok_or_else(|| "Encoded Path Fumen has no final board page.".to_string())?;
+    if final_page.field.iter().flatten().any(|cell| *cell != CellColor::Empty) {
+        return Err("Encoded Path Fumen does not end on an empty board after replay.".into());
+    }
+    Ok(encoded)
 }
 
 fn push_path_result(html: &mut String, code: &str, label: &str, count: Option<usize>, percentage: Option<f64>) {
@@ -3115,6 +3161,7 @@ mod tests {
                 if x != 4 { start.field[y][x] = CellColor::Grey; }
             }
         }
+        assert_eq!(outcome.paths[0].last().map(|step| step.all_clear), Some(true));
         let code = encode_path_fumen(&start, &outcome.paths[0]).unwrap();
         let decoded = Fumen::decode(&code).unwrap();
         assert_eq!(decoded.pages.len(), 2);
