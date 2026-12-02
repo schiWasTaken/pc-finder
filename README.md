@@ -157,3 +157,10 @@ Performance work now targets the default `*p7, *p3` workload: direct integer hol
 The root [MIT License](LICENSE) applies to original PC Finder code only. Rust and frontend dependencies retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
 The Tetris Workout modules are loaded from the upstream public deployment and are not bundled here. No license file was visible in that repository when this documentation was reviewed. Public availability does not itself grant redistribution rights; obtain clarification from the maintainer before redistributing those modules or bundling them into an offline package.
+
+
+### B2B and extended-search behavior
+
+The extended B2B filter follows the TETR.IO All-Spin criterion used by PC Finder: a difficult clear is a quad or a spin clear (including non-T All-Spins). A Perfect Clear by itself does not make an ordinary single, double, or triple a difficult clear. Every line clear in a preserved sequence must qualify; ordinary clears are rejected even before the first difficult clear, matching Java continuous-cover semantics.
+
+The Java `B2BContinuousCover` reference is narrower: its bytecode explicitly accepts T-piece clears validated by `SpinChecker`, and I-piece quads; other piece types do not qualify. PC Finder intentionally extends the same continuous-clear rule to TETR.IO All-Spin, allowing any piece whose placement is classified as a spin.

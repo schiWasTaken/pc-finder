@@ -1797,6 +1797,39 @@
           if (b > c) { t=b; b=c; c=t; }
           return a + b * 512 + c * 262144 + d * 134217728;
         }
+        function cellsKey4(a, b, c, d) {
+          let t;
+          if (a > b) { t=a; a=b; b=t; }
+          if (c > d) { t=c; c=d; d=t; }
+          if (a > c) { t=a; a=c; c=t; }
+          if (b > d) { t=b; b=d; d=t; }
+          if (b > c) { t=b; b=c; c=t; }
+          return a + b * 512 + c * 262144 + d * 134217728;
+        }
+        function encodeOrigins(origins) {
+          let encoded = '';
+          for (let i=0; i<origins.length; i++) encoded += String.fromCharCode((origins[i] ?? -1) + 2);
+          return encoded;
+        }
+        // Search.search can return many reachable placements. Index them once
+        // by occupied-cell geometry so every target lookup is O(1), while
+        // retaining all rotational/spin variants for the same four cells.
+        const placementIndexCache = new WeakMap();
+        let placementIndexBuilds = 0;
+        function placementsByCells(result) {
+          let index = placementIndexCache.get(result);
+          if (index) return index;
+          placementIndexBuilds++;
+          index = new Map();
+          for (const placement of result.placements || []) {
+            const key = cellsKey(TW.Pieces.cellsOf(placement));
+            let matches = index.get(key);
+            if (!matches) index.set(key, matches = []);
+            matches.push(placement);
+          }
+          placementIndexCache.set(result, index);
+          return index;
+        }
         function makeBoard(layout) {
           const board = new TW.Board();
           for (let fy=0; fy<layout.initialRows.length; fy++) {
@@ -1828,8 +1861,12 @@
           const cells = TW.Pieces.cellsOf(piece).map(([x,y]) => [x, height - 1 - y]);
           return {type:targetType, targetIndex, lines, spin:spin || 'none', path:path || [], allClear:!!allClear, fieldRows, cells};
         }
-        function difficultClear(lines, spin, allClear) {
-          return lines > 0 && (allClear || lines === 4 || spin !== 'none');
+        // PC Finder's B2B-preserve filter follows the Java continuous-cover
+        // rule: every line clear in the sequence must be difficult. For the
+        // requested TETR.IO All-Spin variant, a quad or any spin clear qualifies.
+        // A Perfect Clear by itself does not qualify an ordinary clear.
+        function difficultClear(lines, spin) {
+          return lines > 0 && (lines === 4 || spin !== 'none');
         }
         function updateOrigins(origins, fullRows) {
           if (!fullRows.length) return origins;
@@ -1840,7 +1877,15 @@
           while (next.length < height) next.push(nextOrigin++);
           return next;
         }
-        function cloneSteps(steps) { return steps.map(step => ({...step, fieldRows:step.fieldRows.map(row=>row.slice()), cells:step.cells.map(cell=>cell.slice()), path:step.path.slice()})); }
+        // Keep explored steps lightweight. Rendering field rows and recovering
+        // a movement path is only needed for a completed result, not for every
+        // candidate edge visited by the DFS.
+        function materializeSteps(steps) {
+          return steps.map(step => frameFor(
+            step.board, step.placement, step.targetType, step.lines, step.spin,
+            step.searchResult.pathTo(step.placement) || [], step.allClear, step.targetIndex
+          ));
+        }
 
         async function solveLayout(layout, requestedKinds, deadline, perLayoutLimit, onProgress, queueCheckConfig, sharedReachability) {
           const board = makeBoard(layout);
@@ -1848,13 +1893,21 @@
           const count = pieces.length;
           if (!count || count > 10) return {nodes:0, complete:true, reason:'unsupported placement count'};
           const allMask = (1 << count) - 1;
-          const seen = new Set();
+          const seenSimple = new Set();
+          // Combo may need several distinct prefixes that converge on the
+          // same geometric state. Retain only as many histories per state as
+          // the result limit; the former full order string disabled memoization
+          // and expanded nearly every permutation independently.
+          const seenComboPrefixes = new Map();
           const queueOrderCache = new Map();
           // Reachability depends only on (board, piece type), not on the target
           // layout or the B2B/Combo/Quad-End history. Reuse those expensive SRS
           // searches across all 250 layouts instead of rebuilding them per layout.
           const reachability = sharedReachability?.map || new Map();
-          const maxSharedReachabilityEntries = 8000;
+          // Reuse more (board, piece type) SRS queries across the 250 target
+          // layouts before evicting older results. This trades bounded memory
+          // for fewer expensive repeated reachability searches.
+          const maxSharedReachabilityEntries = 32768;
           const found = {combo:[]};
           const comboLimit = 8;
           const comboSeen = new Set();
@@ -1887,27 +1940,22 @@
             return (!wantB2B || !!found.b2b) && (!wantQuad || !!found.iQuad) && (!wantCombo || found.combo.length >= comboLimit);
           }
 
-          async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult, comboStarted, comboValid) {
+          async function visit(currentBoard, origins, remainingMask, steps, b2bStillValid, hasDifficult, comboStarted, comboValid, comboOrderCode) {
             if (cancelled) return true;
             if (performance.now() >= deadline) { timedOut = true; return true; }
-            // Different lock orders may converge to the same board. Keep
-            // their histories distinct while collecting multiple Combo orders;
-            // otherwise the first B2B-friendly route can hide ordinary-clear
-            // combo alternatives that arrive at the same intermediate field.
-            const comboOrderKey = wantCombo ? '|' + steps.map(step => step.targetIndex).join(',') : '';
             // Quad End is a terminal-order condition: two different lock
-            // orders can converge to the same empty board with the same
-            // remaining mask, while only one has an I-piece quad as its last
-            // placement. Keep those terminal states distinct.
+            // orders can converge to the same empty board, while only one has
+            // an I-piece quad as its final placement. Preserve that distinction.
+            const lastStep = steps[steps.length - 1];
             const quadTerminalKey = wantQuad && remainingMask === 0
-              ? '|quad-last:' + (steps.length && steps[steps.length - 1].type === 'I' && steps[steps.length - 1].lines === 4 && steps[steps.length - 1].allClear ? 'yes' : 'no')
+              ? '|quad-last:' + (lastStep && lastStep.type === 'I' && lastStep.lines === 4 && lastStep.allClear ? 'yes' : 'no')
               : '';
             // Queue feasibility depends on the chronological piece-type prefix.
-            // Keep different prefixes separate or an infeasible order could
-            // suppress a later feasible order that reaches the same board.
+            // Keep different type prefixes separate when that optional filter is active.
             const queueOrderKey = queueCheckConfig ? '|queue:' + steps.map(step => step.type).join('') : '';
             const currentBoardSignature = boardKey(currentBoard);
-            const stateKey = currentBoardSignature + '|' + origins.join(',') + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + '|' + (hasDifficult ? '1':'0') + '|' + (comboStarted ? '1':'0') + '|' + (comboValid ? '1':'0') + comboOrderKey + quadTerminalKey + queueOrderKey;
+            const originKey = encodeOrigins(origins);
+            const stateKey = currentBoardSignature + originKey + '|' + remainingMask + '|' + (b2bStillValid ? '1':'0') + (hasDifficult ? '1':'0') + (comboStarted ? '1':'0') + (comboValid ? '1':'0') + quadTerminalKey + queueOrderKey;
             if (queueCheckConfig && steps.length) {
               const prefix = steps.map(step => step.type).join('');
               let feasible = queueOrderCache.get(prefix);
@@ -1917,8 +1965,21 @@
               }
               if (!feasible) return false;
             }
-            if (seen.has(stateKey)) return false;
-            seen.add(stateKey);
+            // A combo can begin later, so distinct prefixes must be retained
+            // even before its first clear. Eight are sufficient because this
+            // worker emits at most eight combo paths per target layout. Once a
+            // path has broken its combo it can use ordinary state memoization
+            // for B2B / Quad End instead.
+            const keepComboHistory = wantCombo && found.combo.length < comboLimit && !(comboStarted && !comboValid);
+            if (keepComboHistory) {
+              let prefixes = seenComboPrefixes.get(stateKey);
+              if (!prefixes) seenComboPrefixes.set(stateKey, prefixes = new Set());
+              if (prefixes.has(comboOrderCode) || prefixes.size >= comboLimit) return false;
+              prefixes.add(comboOrderCode);
+            } else {
+              if (seenSimple.has(stateKey)) return false;
+              seenSimple.add(stateKey);
+            }
             nodes++;
             if (nodes > perLayoutLimit) { capped = true; return true; }
             if ((nodes & 255) === 0) {
@@ -1941,52 +2002,61 @@
             if (remainingMask === 0) {
               if (!currentBoard.isEmpty()) return false;
               if (queueCheckConfig && !queueOrderCanBuild(steps.map(step => step.type), queueCheckConfig)) return false;
-              if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = cloneSteps(steps);
+              if (wantB2B && !found.b2b && b2bStillValid && hasDifficult) found.b2b = materializeSteps(steps);
               const last = steps[steps.length - 1];
-              if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4) found.iQuad = cloneSteps(steps);
+              if (wantQuad && !found.iQuad && last?.type === 'I' && last.lines === 4) found.iQuad = materializeSteps(steps);
               if (wantCombo && comboStarted && comboValid) {
                 const comboKey = steps.map(step => step.targetIndex).join(',');
                 if (!comboSeen.has(comboKey) && found.combo.length < comboLimit) {
                   comboSeen.add(comboKey);
-                  found.combo.push(cloneSteps(steps));
+                  found.combo.push(materializeSteps(steps));
                 }
               }
               return isDone();
             }
 
             const options = [];
+            const visitSearchResults = new Array(7);
+            const originToCurrent = new Int8Array(24);
+            originToCurrent.fill(-1);
+            for (let fy=0; fy<origins.length; fy++) {
+              const originalY = origins[fy];
+              if (Number.isInteger(originalY) && originalY >= 0 && originalY < originToCurrent.length) originToCurrent[originalY] = fy;
+            }
             for (let i=0; i<count; i++) {
               const bit = 1 << i;
               if (!(remainingMask & bit)) continue;
               const target = pieces[i];
-              const wanted = [];
-              let mappable = true;
-              for (const [x, staticY] of target.cells) {
-                const dynamicFy = origins.indexOf(staticY);
-                if (dynamicFy < 0 || dynamicFy >= height) { mappable = false; break; }
-                wanted.push([x, height - 1 - dynamicFy]);
+              const targetCells = target.cells;
+              const x0 = targetCells[0][0], fy0 = originToCurrent[targetCells[0][1]];
+              const x1 = targetCells[1][0], fy1 = originToCurrent[targetCells[1][1]];
+              const x2 = targetCells[2][0], fy2 = originToCurrent[targetCells[2][1]];
+              const x3 = targetCells[3][0], fy3 = originToCurrent[targetCells[3][1]];
+              if (fy0 < 0 || fy1 < 0 || fy2 < 0 || fy3 < 0) continue;
+              const y0 = height - 1 - fy0, y1 = height - 1 - fy1;
+              const y2 = height - 1 - fy2, y3 = height - 1 - fy3;
+              if (currentBoard.blocked(x0,y0) || currentBoard.blocked(x1,y1) || currentBoard.blocked(x2,y2) || currentBoard.blocked(x3,y3)) continue;
+              const wantedKey = cellsKey4(y0 * width + x0, y1 * width + x1, y2 * width + x2, y3 * width + x3);
+              const typeIndex = typeId[target.type] - 1;
+              let result = visitSearchResults[typeIndex];
+              if (!result) {
+                result = getSearch(currentBoard, target.type, currentBoardSignature);
+                visitSearchResults[typeIndex] = result;
               }
-              if (!mappable) continue;
-              if (wanted.some(([x,y]) => currentBoard.blocked(x,y))) continue;
-              const wantedKey = cellsKey(wanted);
-              const result = getSearch(currentBoard, target.type, currentBoardSignature);
-              for (const placement of result.placements) {
-                const actualKey = cellsKey(TW.Pieces.cellsOf(placement));
-                if (actualKey !== wantedKey) continue;
+              const matchingPlacements = placementsByCells(result).get(wantedKey) || [];
+              for (const placement of matchingPlacements) {
                 const nextBoard = currentBoard.clone();
                 nextBoard.place(placement);
                 const fullRows = nextBoard.fullRows();
                 const lines = nextBoard.clearLines();
                 const allClear = nextBoard.isEmpty();
-                const isDifficult = difficultClear(lines, placement.spin || 'none', allClear);
-                // Ordinary clears before the first difficult clear do not
-                // break B2B: the chain has not started yet. Once started, an
-                // ordinary line clear breaks it.
-                const nextB2BValid = b2bStillValid && (!hasDifficult || lines === 0 || isDifficult);
-                const path = result.pathTo(placement) || [];
-                const frame = frameFor(currentBoard, placement, target.type, lines, placement.spin || 'none', path, allClear, i);
+                const isDifficult = difficultClear(lines, placement.spin || 'none');
+                // Java's B2BContinuousCover rejects every ordinary line
+                // clear, including one before the first difficult clear.
+                // The TETR.IO All-Spin adaptation accepts any spin clear or quad.
+                const nextB2BValid = b2bStillValid && (lines === 0 || isDifficult);
                 const nextOrigins = updateOrigins(origins, fullRows);
-                const bottomY = Math.max(...wanted.map(cell => cell[1]));
+                const bottomY = Math.max(y0, y1, y2, y3);
                 const quadFinish = wantQuad && remainingMask === bit && target.type === 'I' && lines === 4 && allClear;
                 // Combo permits ordinary line clears that break B2B. Search
                 // those routes first so the Combo tab does not keep returning
@@ -1996,13 +2066,15 @@
                 const score = (quadFinish ? 10000 : 0) + ordinaryComboClear + difficultyScore + (placement.spin !== 'none' ? 5 : 0) + bottomY * 2 - (target.type === 'I' && wantQuad && remainingMask !== bit ? 4 : 0);
                 const nextComboStarted = comboStarted || lines > 0;
                 const nextComboValid = comboValid && !(comboStarted && lines === 0);
-                options.push({index:i, board:nextBoard, origins:nextOrigins, frame, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, comboStarted:nextComboStarted, comboValid:nextComboValid, score});
+                const step = {board:currentBoard, placement, searchResult:result, targetType:target.type, targetIndex:i, type:target.type, lines, spin:placement.spin || 'none', allClear};
+                options.push({index:i, board:nextBoard, origins:nextOrigins, step, b2bValid:nextB2BValid, hasDifficult:hasDifficult || isDifficult, comboStarted:nextComboStarted, comboValid:nextComboValid, score});
               }
             }
             options.sort((a,b) => b.score - a.score);
             for (const option of options) {
-              steps.push(option.frame);
-              const stop = await visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult, option.comboStarted, option.comboValid);
+              steps.push(option.step);
+              const nextComboOrderCode = comboOrderCode * 11 + option.index;
+              const stop = await visit(option.board, option.origins, remainingMask & ~(1 << option.index), steps, option.b2bValid, option.hasDifficult, option.comboStarted, option.comboValid, nextComboOrderCode);
               steps.pop();
               if (stop || isDone()) return true;
               if (cancelled || timedOut || capped) return true;
@@ -2010,7 +2082,7 @@
             return false;
           }
 
-          await visit(board, initialOrigins(), allMask, [], true, false, false, true);
+          await visit(board, initialOrigins(), allMask, [], true, false, false, true, 0);
           return {
             nodes, complete:!capped && !timedOut && !cancelled,
             capped, timedOut, cancelled,
@@ -2063,7 +2135,8 @@
             if (timedOut || cancelled) break;
           }
           self.postMessage({type:'done', processed, total:layouts.length, nodes:totalNodes, elapsedMs:Math.round(performance.now()-started), incomplete, foundCount, timedOut, cancelled,
-            reachabilityCacheHits:sharedReachability.hits, reachabilityCacheMisses:sharedReachability.misses, reachabilityCacheEntries:sharedReachability.map.size});
+            reachabilityCacheHits:sharedReachability.hits, reachabilityCacheMisses:sharedReachability.misses, reachabilityCacheEntries:sharedReachability.map.size,
+            placementIndexBuilds});
         }
 
         self.onmessage = event => {
@@ -2235,6 +2308,7 @@
             };
             $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${message.processed}/${message.total} layouts, ${Number(message.nodes||0).toLocaleString()} search states, ${(Number(message.elapsedMs||0)/1000).toFixed(1)} seconds, ${message.foundCount||0} verified setups, ${message.incomplete||0} layouts not fully searched.\n`;
             if (Number.isFinite(message.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(message.reachabilityCacheHits).toLocaleString()} hits / ${Number(message.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(message.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
+            if (Number.isFinite(message.placementIndexBuilds)) $('consoleOutput').textContent += `Reachable-placement indexes built: ${Number(message.placementIndexBuilds).toLocaleString()} (reused across target layouts).\n`;
             if (message.timedOut || message.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
             $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
             state.targetWorker = null;
@@ -2285,9 +2359,9 @@
         // immobility-based non-T all-spins as well as T-spins; restricting this
         // check to T pieces would reject valid All-Spin+ B2B chains.
         const spin = !!step.spin;
-        const difficult = tetris || spin || step.perfectClear;
-        if (difficult) chainStarted = true;
-        else if (chainStarted) return false;
+        const difficult = tetris || spin;
+        if (!difficult) return false;
+        chainStarted = true;
       }
       return chainStarted;
     }
@@ -3196,12 +3270,12 @@
           seenPieceTypes.add(step.type);
           if (step.lines > 0) {
             comboStarted = true;
-            // An ordinary clear before the first difficult clear does not
-            // break B2B because the chain has not started. After a Tetris,
-            // qualifying spin, or All Clear starts it, a normal clear breaks it.
-            const difficult = step.lines >= 4 || step.spin || step.perfectClear;
+            // Match Java's continuous-cover semantics: every line clear
+            // must be a quad or qualifying All-Spin clear, not just clears
+            // after the first difficult clear.
+            const difficult = step.lines >= 4 || step.spin;
             if (difficult) b2bStarted = true;
-            else if (b2bStarted) b2bPreserving = false;
+            else b2bPreserving = false;
           } else if (comboStarted) {
             comboPreserving = false;
           }
