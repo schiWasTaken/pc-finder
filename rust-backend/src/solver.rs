@@ -29,6 +29,9 @@ pub struct SolverResult {
     pub console: String,
     pub path_html: Option<String>,
     pub minimal_html: Option<String>,
+    // Boolean success for each original, specified queue prefix (not the
+    // larger hold-expanded set used for Unique/Minimal dominance).
+    queue_outcomes: Option<Vec<bool>>,
 }
 
 #[derive(Clone)]
@@ -127,7 +130,7 @@ pub fn run(
     // queue chronology is unknown. Keep the 7-bag boundaries and hold rules,
     // but choose each next piece from the remaining set in that bag instead
     // of materializing every possible permutation.
-    let unconstrained_queue = if mode == "path" && skip_queue_order && initial_hold.is_none() {
+    let unconstrained_queue = if matches!(mode, "path" | "percent") && skip_queue_order && initial_hold.is_none() {
         build_unconstrained_queue(first_bag_pieces, second_bag_count, third_bag_count, needed, allow_hold)
     } else {
         None
@@ -135,17 +138,13 @@ pub fn run(
     // Percent enumerates maxDepth (+1 for hold when available). Path also
     // needs one additional source token to reproduce ValidPiecesPool's
     // forward/reverse hold transforms, so it retains up to maxDepth+2.
-    let expansion_limit = if mode == "path" && allow_hold { needed + 2 } else if allow_hold { needed + 1 } else { needed };
-    // Do not materialize permutations when bag contents are unknown. A
-    // synthetic nonempty entry is only used to pass setup validation; the
-    // Path pool consumes the bag specification directly.
-    let (raw_path_sequences, mut sequences, pattern_pop_count) = if let Some(config) = &unconstrained_queue {
-        (Vec::new(), vec![Vec::new()], config.max_draws)
-    } else {
-        let raw = expand_patterns(pattern_text, expansion_limit.min(21))?;
-        let (selected, pop_count) = select_queue_sequences(raw.clone(), needed, allow_hold)?;
-        (raw, selected, pop_count)
-    };
+    let expansion_limit = if allow_hold && (mode == "path" || unconstrained_queue.is_some()) { needed + 2 }
+        else if allow_hold { needed + 1 } else { needed };
+    // Keep only the bounded raw prefix needed for hold-forward/reverse lookup.
+    // For unknown bag order, symbolic bag counters carry the full pattern depth;
+    // the chronological queue permutations are never expanded or checked.
+    let raw_path_sequences = expand_patterns(pattern_text, expansion_limit.min(21))?;
+    let (mut sequences, pattern_pop_count) = select_queue_sequences(raw_path_sequences.clone(), needed, allow_hold)?;
     if let Some(held) = initial_hold {
         for sequence in &mut sequences {
             if sequence.first() != Some(&held) {
@@ -165,7 +164,7 @@ pub fn run(
     log_progress(&logs, format!("Initialized field: {} blocks, {} cells remaining, {} pieces required.", blocks, remaining, needed));
     if let Some(config) = &unconstrained_queue {
         let available: usize = config.bags.iter().map(|bag| bag.draw_count).sum();
-        log_progress(&logs, format!("Skipped chronological queue expansion; selecting up to {} pieces from {} unknown bag segment(s) ({} available draws).", config.max_draws, config.bags.len(), available));
+        log_progress(&logs, format!("Skipped chronological queue expansion; retained {} raw hold-lookup prefixes and {} selected queue prefixes from {} unknown bag segment(s) ({} available draws).", raw_path_sequences.len(), sequences.len(), config.bags.len(), available));
     } else {
         log_progress(&logs, format!("Expanded pattern into {} distinct queue sequence(s); pop count {}.", sequences.len(), pattern_pop_count));
     }
@@ -173,10 +172,57 @@ pub fn run(
     let rules = if hard_drop { MoveRules::srs(AllowMove::Harddrop) } else { MoveRules::srs(AllowMove::Softdrop) };
     let move_cache: MoveCache = Arc::new(RwLock::new(HashMap::new()));
     match mode {
+        "percent" if unconstrained_queue.is_some() && initial_hold.is_none() && (1..=10).contains(&clear_lines) => {
+            let pool_started = Instant::now();
+            let mut path_pool = PathPatternPool::build(&raw_path_sequences, &sequences, needed, allow_hold, None, None)?;
+            path_pool.counter_specs = build_unconstrained_counter_specs(unconstrained_queue.as_ref().unwrap());
+            log_progress(&logs, format!("Probability geometry pool ready in {:.3}s: {} hold-reachable orders, {} original queue prefixes, {} full-bag piece-count multisets.", pool_started.elapsed().as_secs_f64(), path_pool.all_pieces.len(), path_pool.specified_piece_indices.len(), path_pool.counter_specs.len()));
+            let path_result = run_path(board, &start_page, &path_pool, needed, pattern_pop_count, clear_lines, allow_hold, None, rules, threads, cancel, move_cache, logs.clone(), true)?;
+            let outcomes = path_result.queue_outcomes.ok_or_else(|| "Probability geometry search did not return original queue coverage.".to_string())?;
+            let total = outcomes.len();
+            let successful = outcomes.iter().filter(|success| **success).count();
+            let percentage = if total == 0 { 0.0 } else { successful as f64 * 100.0 / total as f64 };
+            let mut console = String::new();
+            console.push_str("# Setup Field\n");
+            console.push_str(&format_board(board));
+            console.push_str("\n# Initialize / User-defined\n");
+            console.push_str(&format!("Max clear lines: {clear_lines}\nUsing hold: {}\nDrop: Rust SRS {}\nSearching patterns:\n  {}\n", if allow_hold {"use"} else {"avoid"}, if hard_drop {"harddrop"} else {"softdrop"}, pattern_preview(&sequences)));
+            console.push_str("\n# Initialize / System\n");
+            console.push_str(&format!("Bitris version: 0.3.0\nThreads = {} (max {MAX_WORKERS})\nNecessary Pieces = {needed}\n\n# Enumerate pieces\nPiece pop count = {pattern_pop_count}\nSearching pattern size ( no dup. ) = {total}\n\n# Search\n", threads.clamp(1, MAX_WORKERS)));
+            console.push_str(&format!("success = {percentage:.2}% ({successful}/{total})\n\n"));
+            let depth = tree_depth.min(pattern_pop_count);
+            console.push_str(&format!("Success pattern tree [Head {depth} pieces]:\n"));
+            let mut tree: HashMap<String, (usize, usize)> = HashMap::new();
+            for (queue, success) in sequences.iter().zip(&outcomes) {
+                for d in 1..=depth.min(queue.len()) {
+                    let prefix: String = queue.iter().take(d).collect();
+                    let entry = tree.entry(prefix).or_insert((0, 0));
+                    entry.1 += 1;
+                    if *success { entry.0 += 1; }
+                }
+            }
+            let mut tree_entries: Vec<_> = tree.into_iter().collect();
+            tree_entries.sort_by(|a, b| a.0.cmp(&b.0));
+            for (prefix, (ok, count)) in tree_entries.into_iter().take(500) {
+                let rate = if count == 0 { 0.0 } else { ok as f64 * 100.0 / count as f64 };
+                console.push_str(&format!("? {prefix} -> {rate:.2}% ({ok}/{count})\n"));
+            }
+            console.push_str("\n# Rust search diagnostics\nMethod: geometry + Java-compatible reverse hold lookup\n");
+            console.push_str(&path_result.console.lines().filter(|line| line.contains("Exact-cover layouts") || line.contains("Buildable layouts") || line.contains("Visited geometry states")).collect::<Vec<_>>().join("\n"));
+            console.push('\n');
+            console.push_str(&format!("Original queue prefixes checked: {total}\nHold-expanded orders used for path coverage: {}\n", path_pool.all_pieces.len()));
+            if cancel.load(Ordering::Relaxed) || path_result.console.contains("INCOMPLETE:") || path_result.console.contains("WARNING: the global path-output cap") {
+                console.push_str("INCOMPLETE: geometry enumeration was cancelled or reached its output cap; the displayed probability is a lower bound.\n");
+            }
+            Ok(SolverResult { console, path_html: None, minimal_html: None, queue_outcomes: None })
+        },
         "percent" => run_percent(board, &sequences, needed, pattern_pop_count, clear_lines, allow_hold, initial_hold, hard_drop, rules, threads, tree_depth, cancel, move_cache, logs),
         "path" => {
             let pool_started = Instant::now();
-            let path_pool = PathPatternPool::build(&raw_path_sequences, &sequences, needed, allow_hold, initial_hold, unconstrained_queue.as_ref())?;
+            let mut path_pool = PathPatternPool::build(&raw_path_sequences, &sequences, needed, allow_hold, initial_hold, None)?;
+            if let Some(queue) = unconstrained_queue.as_ref() {
+                path_pool.counter_specs = build_unconstrained_counter_specs(queue);
+            }
             log_progress(&logs, format!(
                 "Path pattern pools ready in {:.3}s: {} post-hold sequences, {} valid placement-order sequences, {} piece-count multisets.",
                 pool_started.elapsed().as_secs_f64(), path_pool.all_pieces.len(), path_pool.valid_pieces.len(), path_pool.counter_specs.len()
@@ -184,7 +230,7 @@ pub fn run(
             if path_pool.skip_queue_order {
                 log_progress(&logs, "Unconstrained-bag fast path enabled: bag uniqueness and hold feasibility are checked without enumerating queue permutations or coverage.");
             }
-            run_path(board, &start_page, &path_pool, needed, pattern_pop_count, clear_lines, allow_hold, initial_hold, rules, threads, cancel, move_cache, logs)
+            run_path(board, &start_page, &path_pool, needed, pattern_pop_count, clear_lines, allow_hold, initial_hold, rules, threads, cancel, move_cache, logs, false)
         },
         _ => Err("Mode must be path or percent.".into()),
     }
@@ -305,15 +351,15 @@ impl VisitedTrie {
             if next.is_empty() { return None; }
             nodes = next;
         }
-        let mut failed = false;
+        let mut all_failed = !nodes.is_empty();
         for node in nodes {
             match node.result {
                 Some(true) => return Some(true),
-                Some(false) => failed = true,
-                None => {}
+                Some(false) => {}
+                None => all_failed = false,
             }
         }
-        if failed { Some(false) } else { None }
+        if all_failed { Some(false) } else { None }
     }
 }
 
@@ -381,18 +427,19 @@ fn run_percent(
     let cached_hits = std::sync::atomic::AtomicUsize::new(0);
     let any_truncated = AtomicBool::new(false);
     let visited = Arc::new(Mutex::new(VisitedTrie::default()));
-    let outcomes: Vec<bool> = pool.install(|| {
+    let outcomes: Vec<Option<bool>> = pool.install(|| {
         sequences.par_iter().map(|queue| {
             let cached = visited.lock().ok().and_then(|tree| tree.get(queue));
             let success = if let Some(cached_result) = cached {
                 cached_hits.fetch_add(1, Ordering::Relaxed);
-                cached_result
+                Some(cached_result)
             } else {
                 let outcome = search_queue(board, queue, needed, clear_lines, allow_hold, initial_hold, rules.clone(), false, Arc::clone(cancel), move_cache.clone(), logs.clone());
                 total_states.fetch_add(outcome.states, Ordering::Relaxed);
                 if outcome.truncated { any_truncated.store(true, Ordering::Relaxed); }
+                let definitive = if outcome.truncated && !outcome.solved { None } else { Some(outcome.solved) };
                 if let Ok(mut tree) = visited.lock() {
-                    tree.set_exact(queue, outcome.solved);
+                    if let Some(value) = definitive { tree.set_exact(queue, value); }
                     if outcome.solved {
                         if let Some(path) = outcome.paths.first() {
                             if allow_hold && initial_hold.is_none() {
@@ -410,9 +457,9 @@ fn run_percent(
                             }
                         }
                     }
-                    tree.get(queue).unwrap_or(outcome.solved)
+                    tree.get(queue).or(definitive)
                 } else {
-                    outcome.solved
+                    definitive
                 }
             };
             let done = progress.fetch_add(1, Ordering::Relaxed) + 1;
@@ -425,10 +472,11 @@ fn run_percent(
 
     let total = outcomes.len();
     log_progress(&logs, format!("Percent search complete: {total} queues evaluated."));
-    let successful = outcomes.iter().filter(|success| **success).count();
+    let successful = outcomes.iter().filter(|success| **success == Some(true)).count();
     let percentage = if total == 0 { 0.0 } else { successful as f64 * 100.0 / total as f64 };
     let states = total_states.load(Ordering::Relaxed);
     let truncated = any_truncated.load(Ordering::Relaxed);
+    let incomplete = outcomes.iter().any(Option::is_none);
     let mut console = String::new();
     console.push_str("# Setup Field\n");
     console.push_str(&format_board(board));
@@ -452,7 +500,7 @@ fn run_percent(
             }
             let entry = tree.entry(prefix).or_insert((0, 0));
             entry.1 += 1;
-            if *success { entry.0 += 1; }
+            if *success == Some(true) { entry.0 += 1; }
         }
     }
     let mut tree_entries: Vec<_> = tree.into_iter().collect();
@@ -462,20 +510,27 @@ fn run_percent(
         console.push_str(&format!("? {prefix} -> {rate:.2}% ({ok}/{count})\n"));
     }
     console.push_str(&format!("\n# Rust search diagnostics\nInput sequences: {total}\nVisited states searched: {states}\nReused cached sequence results: {}\n", cached_hits.load(Ordering::Relaxed)));
-    if truncated { console.push_str("WARNING: one or more queue searches reached the safety state limit; reported probability may be incomplete.\n"); }
+    if incomplete { console.push_str("INCOMPLETE: one or more queue searches reached the safety state limit; the displayed probability is only a lower bound, not an exact result.\n"); }
+    else if truncated { console.push_str("Note: a state limit was reached after a successful queue was already proven; all Boolean queue outcomes are still definitive.\n"); }
     if cancel.load(Ordering::Relaxed) { console.push_str("Search cancelled by user.\n"); }
-    Ok(SolverResult { console, path_html: None, minimal_html: None })
+    Ok(SolverResult { console, path_html: None, minimal_html: None, queue_outcomes: None })
 }
 
 #[derive(Clone, Copy)]
 struct GeometryPlacement {
-    placement: BlPlacement,
+    // Unique identity within the candidate/layout set. The same piece can
+    // occupy a non-contiguous set of rows in the original field after earlier
+    // line clears, so a BlPlacement fingerprint is not a valid identity here.
+    id: usize,
     piece_char: char,
     shape: Shape,
     orientation: Orientation,
+    // Bottom-left bounding-box coordinate in the original (pre-clear) frame.
     x: i32,
     y: i32,
     mask: u128,
+    // Actual occupied cells in the original frame. Rows may be non-contiguous
+    // when this piece becomes contiguous only after earlier lines are cleared.
     cells: [(i32, i32); 4],
 }
 
@@ -526,7 +581,9 @@ fn build_unconstrained_queue(
     }
     let total_available: usize = bags.iter().map(|bag| bag.draw_count).sum();
     if total_available < needed { return None; }
-    let max_draws = if allow_hold && total_available > needed { needed + 1 } else { needed };
+    // Path's bag-counter filter is built from the complete source pattern;
+    // queue pop count and placement depth are separate limits.
+    let max_draws = total_available;
     Some(UnconstrainedQueue { bags, max_draws, allow_hold })
 }
 
@@ -568,6 +625,7 @@ fn build_unconstrained_counter_specs(queue: &UnconstrainedQueue) -> Vec<CounterS
     expand(queue, 0, queue.max_draws, [0; 7], &mut specs);
     let mut unique = HashSet::new();
     specs.retain(|spec| unique.insert(spec.counts));
+    specs.sort_by(|a, b| a.counts.cmp(&b.counts));
     specs
 }
 
@@ -681,6 +739,7 @@ struct PathPatternPool {
     // actually produced by a geometric layout.
     all_pieces: Vec<Vec<char>>,
     all_piece_indices: HashMap<SequenceKey, usize>,
+    specified_piece_indices: Vec<usize>,
     valid_pieces: HashSet<SequenceKey>,
     all_depth: usize,
     input_sequence_count: usize,
@@ -707,6 +766,7 @@ impl PathPatternPool {
             return Ok(Self {
                 all_pieces: Vec::new(),
                 all_piece_indices: HashMap::new(),
+                specified_piece_indices: Vec::new(),
                 valid_pieces: HashSet::new(),
                 all_depth: 0,
                 input_sequence_count: 0,
@@ -727,6 +787,7 @@ impl PathPatternPool {
                 fallback_sequences: Some(all_pieces.clone()),
                 all_pieces,
                 all_piece_indices: HashMap::new(),
+                specified_piece_indices: (0..input_sequence_count).collect(),
                 valid_pieces: HashSet::new(),
                 all_depth: 0,
                 input_sequence_count,
@@ -791,13 +852,19 @@ impl PathPatternPool {
         }
         // Compact base-7 keys avoid retaining a second copy of every queue
         // sequence in the lookup table.
-        let all_piece_indices = all_pieces.par_iter().enumerate()
+        let all_piece_indices: HashMap<SequenceKey, usize> = all_pieces.par_iter().enumerate()
             .map(|(index, sequence)| (sequence_key(sequence), index)).collect();
+        let specified_piece_indices: Vec<usize> = selected_sequences.iter().map(|sequence| {
+            all_piece_indices.get(&sequence_key(sequence)).copied().ok_or_else(||
+                "An original queue prefix was missing from the hold-expanded order pool.".to_string()
+            )
+        }).collect::<Result<_, _>>()?;
         Ok(Self {
             all_depth,
-            input_sequence_count: all_pieces.len(),
+            input_sequence_count: selected_sequences.len(),
             all_pieces,
             all_piece_indices,
+            specified_piece_indices,
             valid_pieces,
             counter_specs,
             fallback_sequences: None,
@@ -828,6 +895,7 @@ fn run_path(
     cancel: &Arc<AtomicBool>,
     move_cache: MoveCache,
     logs: Arc<Mutex<Vec<String>>>,
+    probability_only: bool,
 ) -> Result<SolverResult, String> {
     let search_started = Instant::now();
     let height = clear_lines;
@@ -862,6 +930,18 @@ fn run_path(
         "Path geometry stage: {} allowed piece-count multiset(s), {} geometric placements, {} empty cells; no per-queue search is being run.",
         counter_specs.len(), candidates.len(), hole_count
     ));
+
+    // Probability needs only the union of covered input queues. Keep that set
+    // separate from the full hold-expanded order pool used by Path/Minimal.
+    let probability_targets: Option<Arc<HashSet<usize>>> = probability_only.then(|| {
+        Arc::new(pattern_pool.specified_piece_indices.iter().copied().collect())
+    });
+    let probability_coverage: Option<Arc<Mutex<HashSet<usize>>>> = probability_only.then(|| {
+        Arc::new(Mutex::new(HashSet::new()))
+    });
+    let coverage_complete: Option<Arc<AtomicBool>> = probability_only.then(|| {
+        Arc::new(AtomicBool::new(false))
+    });
 
     let worker_count = threads.clamp(1, MAX_WORKERS);
     let pool = rayon::ThreadPoolBuilder::new()
@@ -899,9 +979,15 @@ fn run_path(
                 all_depth: pattern_pool.all_depth,
                 skip_queue_order: pattern_pool.skip_queue_order,
                 unconstrained_queue: pattern_pool.unconstrained_queue.as_ref(),
+                probability_only,
+                probability_targets: probability_targets.clone(),
+                probability_coverage: probability_coverage.clone(),
+                coverage_complete: coverage_complete.clone(),
                 order_match_cache: order_match_cache.clone(),
                 fallback_sequences: pattern_pool.fallback_sequences.as_deref(),
-                queue_total: if pattern_pool.skip_queue_order { 0 } else { pattern_pool.all_pieces.len() },
+                queue_total: if pattern_pool.skip_queue_order { 0 }
+                    else if probability_only { pattern_pool.specified_piece_indices.len() }
+                    else { pattern_pool.all_pieces.len() },
                 rules: rules.clone(),
                 move_cache: move_cache.clone(),
                 cancel: Arc::clone(cancel),
@@ -950,8 +1036,36 @@ fn run_path(
 
     log_progress(&logs, format!(
         "Path geometry complete in {:.2}s: {} exact-cover layouts, {} buildable layouts, {} unique results, {} packing states.",
-        search_started.elapsed().as_secs_f64(), complete_layouts, buildable_layouts, aggregates.len(), total_states
+        search_started.elapsed().as_secs_f64(), complete_layouts, buildable_layouts,
+        if probability_only { buildable_layouts } else { aggregates.len() }, total_states
     ));
+
+    if probability_only {
+        let covered = probability_coverage.as_ref().and_then(|coverage| coverage.lock().ok().map(|set| set.clone())).unwrap_or_default();
+        let queue_outcomes: Vec<bool> = pattern_pool.specified_piece_indices.iter()
+            .map(|index| covered.contains(index)).collect();
+        let successful = queue_outcomes.iter().filter(|success| **success).count();
+        let mut console = String::new();
+        console.push_str("# Setup Field\n");
+        console.push_str(&format_board(board));
+        console.push_str("\n# Initialize / System\n");
+        console.push_str(&format!(
+            "Bitris version: 0.3.0\nMax clear lines = {clear_lines}\nThreads = {worker_count}\nNecessary Pieces = {needed}\nHold = {}\n\n# Enumerate pieces\nPiece pop count = {pattern_pop_count}\n\n# Search\n",
+            if allow_hold { "use" } else { "avoid" }
+        ));
+        console.push_str(&format!("Expanded queue sequences = {sequence_count}\n"));
+        console.push_str(&format!("Allowed piece-count multisets = {}\n", counter_specs.len()));
+        console.push_str(&format!("Geometric placements = {}\n", candidates.len()));
+        console.push_str(&format!("Exact-cover layouts = {complete_layouts}\nBuildable layouts = {buildable_layouts}\n"));
+        console.push_str(&format!("Queue sequences with at least one compatible path = {successful}/{sequence_count}\n"));
+        console.push_str(&format!("Visited geometry states = {total_states}\n"));
+        if coverage_complete.as_ref().map(|complete| complete.load(Ordering::Relaxed)).unwrap_or(false) {
+            console.push_str("Probability coverage complete: every specified queue is confirmed; remaining layouts were safely skipped.\n");
+        } else if cancel.load(Ordering::Relaxed) || output_truncated.load(Ordering::Relaxed) {
+            console.push_str("INCOMPLETE: geometry enumeration was cancelled or reached a safety cap; the displayed probability is a lower bound.\n");
+        }
+        return Ok(SolverResult { console, path_html: None, minimal_html: None, queue_outcomes: Some(queue_outcomes) });
+    }
 
     let output_cap_reached = output_truncated.load(Ordering::Relaxed) || aggregates.len() >= MAX_TOTAL_PATHS;
     let mut results: Vec<(Vec<PathStep>, HashSet<usize>, String)> = aggregates
@@ -973,6 +1087,10 @@ fn run_path(
         }).map(|(index, _)| index).collect()
     };
     let minimal_count = minimal_indices.len();
+    let specified_queue_set: HashSet<usize> = pattern_pool.specified_piece_indices.iter().copied().collect();
+    let queue_outcomes: Vec<bool> = pattern_pool.specified_piece_indices.iter()
+        .map(|index| solved_queue_indices.contains(index)).collect();
+    let successful_specified = queue_outcomes.iter().filter(|success| **success).count();
 
     let mut fumen_results: Vec<(String, String, Option<usize>, Option<f64>, bool, bool)> = Vec::new();
     let mut fumen_omitted = 0usize;
@@ -980,8 +1098,9 @@ fn run_path(
         match encode_path_fumen(page, steps) {
             Ok(code) => {
                 let label = steps.iter().map(|step| format!("{}-{}", piece_char(step.placement.piece.shape), orientation_name(step.placement.piece.orientation))).collect::<Vec<_>>().join(" ");
-                let count = (!pattern_pool.skip_queue_order).then_some(matched.len());
-                let probability = if pattern_pool.skip_queue_order { None } else { Some(matched.len() as f64 * 100.0 / sequence_count as f64) };
+                let specified_count = matched.iter().filter(|index| specified_queue_set.contains(index)).count();
+                let count = (!pattern_pool.skip_queue_order).then_some(specified_count);
+                let probability = if pattern_pool.skip_queue_order { None } else { Some(specified_count as f64 * 100.0 / sequence_count as f64) };
                 let clears = steps.iter().any(|step| step.lines > 0);
                 fumen_results.push((code, label, count, probability, clears, minimal_indices.contains(&index)));
             }
@@ -1038,13 +1157,13 @@ fn run_path(
         console.push_str("Queue sequence coverage = not calculated (no chronological queue information; unknown bag constraints checked on demand).\n");
         console.push_str("Minimal results = Unique results because queue-coverage dominance was not calculated. Use Percent mode for an exact queue probability.\n");
     } else {
-        console.push_str(&format!("Queue sequences with at least one compatible path = {}/{}\n", solved_queue_indices.len(), sequence_count));
+        console.push_str(&format!("Queue sequences with at least one compatible path = {}/{}\n", successful_specified, sequence_count));
     }
     console.push_str(&format!("Visited geometry states = {total_states}\n"));
     if output_cap_reached { console.push_str(&format!("WARNING: the global path-output cap ({MAX_TOTAL_PATHS}) was reached; additional layouts may have been omitted.\n")); }
     if fumen_omitted > 0 { console.push_str(&format!("WARNING: {fumen_omitted} path(s) were found but could not be exported because an operation exceeded the 23-row Fumen field.\n")); }
     if cancel.load(Ordering::Relaxed) { console.push_str("Search cancelled by user. Results are incomplete.\n"); }
-    Ok(SolverResult { console, path_html: Some(unique_html), minimal_html: Some(minimal_html) })
+    Ok(SolverResult { console, path_html: Some(unique_html), minimal_html: Some(minimal_html), queue_outcomes: Some(queue_outcomes) })
 }
 
 struct GeometrySearch<'a> {
@@ -1062,6 +1181,10 @@ struct GeometrySearch<'a> {
     all_depth: usize,
     skip_queue_order: bool,
     unconstrained_queue: Option<&'a UnconstrainedQueue>,
+    probability_only: bool,
+    probability_targets: Option<Arc<HashSet<usize>>>,
+    probability_coverage: Option<Arc<Mutex<HashSet<usize>>>>,
+    coverage_complete: Option<Arc<AtomicBool>>,
     order_match_cache: Arc<Mutex<HashMap<SequenceKey, Vec<usize>>>>,
     fallback_sequences: Option<&'a [Vec<char>]>,
     queue_total: usize,
@@ -1077,6 +1200,12 @@ struct GeometrySearch<'a> {
 }
 
 impl GeometrySearch<'_> {
+    fn probability_coverage_is_complete(&self) -> bool {
+        self.coverage_complete.as_ref()
+            .map(|complete| complete.load(Ordering::Relaxed))
+            .unwrap_or(false)
+    }
+
     fn queue_indices_for_order(&self, order: &[char]) -> Vec<usize> {
         let order_key = sequence_key(order);
         if let Ok(cache) = self.order_match_cache.lock() {
@@ -1098,7 +1227,8 @@ impl GeometrySearch<'_> {
         active_specs: &[usize],
         chosen: &mut Vec<GeometryPlacement>,
     ) {
-        if self.cancel.load(Ordering::Relaxed) || self.output_truncated.load(Ordering::Relaxed) || active_specs.is_empty() { return; }
+        if self.cancel.load(Ordering::Relaxed) || self.output_truncated.load(Ordering::Relaxed)
+            || self.probability_coverage_is_complete() || active_specs.is_empty() { return; }
         self.states += 1;
         if self.states % 250_000 == 0 {
             log_progress(&self.logs, format!("Path packing: {} states, {} complete layouts, {} queue-compatible layouts.", self.states, self.complete_layouts, self.buildable_layouts));
@@ -1109,34 +1239,82 @@ impl GeometrySearch<'_> {
             });
             if !has_compatible_counter { return; }
             self.complete_layouts += 1;
-            let mut layout_ids: Vec<u16> = chosen.iter().map(|candidate| placement_fingerprint(candidate.placement)).collect();
+            let mut layout_ids: Vec<usize> = chosen.iter().map(|candidate| candidate.id).collect();
             layout_ids.sort_unstable();
-            let layout_key = layout_ids.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+            let layout_key = layout_ids.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
             if !self.seen_layouts.insert(layout_key.clone()) { return; }
             let mut remaining_ops = chosen.to_vec();
-            let mut build_path = Vec::with_capacity(chosen.len());
-            let mut first_valid_path = Vec::new();
-            let mut matched_queues = HashSet::new();
-            let mut build_memo = HashSet::new();
-            self.find_build_orders(
+            let mut build_memo = HashMap::new();
+            let build_orders = self.collect_build_order_suffixes(
                 self.board,
                 &(0..self.height).collect::<Vec<_>>(),
                 &mut remaining_ops,
-                &mut build_path,
                 &mut build_memo,
-                &mut matched_queues,
-                &mut first_valid_path,
             );
+            let mut first_valid_path = Vec::new();
+            let mut matched_queues = HashSet::new();
+            for (order, steps) in build_orders.iter() {
+                if self.skip_queue_order {
+                    let feasible = self.unconstrained_queue
+                        .map(|queue| unconstrained_order_can_build(order, queue))
+                        .unwrap_or(false);
+                    if feasible {
+                        first_valid_path = steps.clone();
+                        matched_queues.insert(usize::MAX); // feasibility sentinel; not a coverage count
+                        break;
+                    }
+                    continue;
+                }
+                let before = matched_queues.len();
+                if self.valid_pieces.contains(&sequence_key(order)) {
+                    let indices = self.queue_indices_for_order(order);
+                    if self.probability_only {
+                        if let Some(targets) = &self.probability_targets {
+                            matched_queues.extend(indices.into_iter().filter(|index| targets.contains(index)));
+                        }
+                    } else {
+                        matched_queues.extend(indices);
+                    }
+                }
+                if let Some(sequences) = self.fallback_sequences {
+                    for (queue_index, sequence) in sequences.iter().enumerate() {
+                        if !matched_queues.contains(&queue_index)
+                            && sequence_can_build(order, sequence, self.initial_hold, self.allow_hold)
+                        {
+                            matched_queues.insert(queue_index);
+                        }
+                    }
+                }
+                if matched_queues.len() > before && first_valid_path.is_empty() {
+                    first_valid_path = steps.clone();
+                }
+                if matched_queues.len() == self.queue_total { break; }
+            }
             if !matched_queues.is_empty() {
-                let output_index = self.output_counter.fetch_add(1, Ordering::Relaxed);
-                if output_index >= MAX_TOTAL_PATHS {
-                    self.output_truncated.store(true, Ordering::Relaxed);
-                    return;
+                if self.probability_only {
+                    if let (Some(targets), Some(coverage)) = (&self.probability_targets, &self.probability_coverage) {
+                        if let Ok(mut covered) = coverage.lock() {
+                            covered.extend(matched_queues.iter().copied().filter(|index| targets.contains(index)));
+                            if covered.len() >= targets.len() {
+                                if let Some(complete) = &self.coverage_complete {
+                                    complete.store(true, Ordering::Relaxed);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let output_index = self.output_counter.fetch_add(1, Ordering::Relaxed);
+                    if output_index >= MAX_TOTAL_PATHS {
+                        self.output_truncated.store(true, Ordering::Relaxed);
+                        return;
+                    }
                 }
                 self.buildable_layouts += 1;
-                let mut matched: Vec<usize> = matched_queues.into_iter().collect();
-                matched.sort_unstable();
-                self.solutions.push((first_valid_path, layout_key, matched));
+                if !self.probability_only {
+                    let mut matched: Vec<usize> = matched_queues.into_iter().collect();
+                    matched.sort_unstable();
+                    self.solutions.push((first_valid_path, layout_key, matched));
+                }
             }
             return;
         }
@@ -1151,7 +1329,7 @@ impl GeometrySearch<'_> {
 
         let options = select_geometry_options(remaining, used_counts, active_specs, self.counter_specs, self.candidates, self.candidates_by_cell);
         for index in options {
-            if self.cancel.load(Ordering::Relaxed) { return; }
+            if self.cancel.load(Ordering::Relaxed) || self.probability_coverage_is_complete() { return; }
             let candidate = self.candidates[index];
             let piece = piece_index(candidate.piece_char);
             let mut next_used = used_counts;
@@ -1166,68 +1344,48 @@ impl GeometrySearch<'_> {
         }
     }
 
-    fn find_build_orders(
+    // Enumerate each distinct reachable *piece order* once per geometry state.
+    // The memo key deliberately excludes the already-built prefix; memo values
+    // contain every reachable suffix order and one representative valid path.
+    // This avoids repeating the same suffix search for every prefix permutation.
+    fn collect_build_order_suffixes(
         &mut self,
         board: Board64,
         row_map: &[usize],
         remaining: &mut Vec<GeometryPlacement>,
-        path: &mut Vec<PathStep>,
-        memo: &mut HashSet<(Board64, Vec<u16>, Vec<u8>, Vec<u8>)>,
-        matched_queues: &mut HashSet<usize>,
-        first_valid_path: &mut Vec<PathStep>,
-    ) -> bool {
-        if self.cancel.load(Ordering::Relaxed) || self.output_truncated.load(Ordering::Relaxed) { return false; }
+        memo: &mut HashMap<(Board64, Vec<usize>, Vec<u8>), Arc<HashMap<Vec<char>, Vec<PathStep>>>>,
+    ) -> Arc<HashMap<Vec<char>, Vec<PathStep>>> {
+        if self.cancel.load(Ordering::Relaxed) || self.output_truncated.load(Ordering::Relaxed)
+            || self.probability_coverage_is_complete()
+        {
+            return Arc::new(HashMap::new());
+        }
         if remaining.is_empty() {
-            if !board.is_empty() { return false; }
-            if self.skip_queue_order {
-                // Piece order within unknown bags is free, but every bag still
-                // contains each piece at most once and hold remains one slot.
-                let order: Vec<char> = path.iter().map(|step| piece_char(step.placement.piece.shape)).collect();
-                let feasible = self.unconstrained_queue
-                    .map(|queue| unconstrained_order_can_build(&order, queue))
-                    .unwrap_or(false);
-                if feasible {
-                    *first_valid_path = path.clone();
-                    matched_queues.insert(usize::MAX); // feasibility sentinel; not a coverage count
-                    return true;
-                }
-                return false;
+            if board.is_empty() {
+                return Arc::new(HashMap::from([(Vec::new(), Vec::new())]));
             }
-            let order: Vec<char> = path.iter().map(|step| piece_char(step.placement.piece.shape)).collect();
-            let before = matched_queues.len();
-            if self.valid_pieces.contains(&sequence_key(&order)) {
-                matched_queues.extend(self.queue_indices_for_order(&order));
-            }
-            if let Some(sequences) = self.fallback_sequences {
-                for (queue_index, sequence) in sequences.iter().enumerate() {
-                    if !matched_queues.contains(&queue_index)
-                        && sequence_can_build(&order, sequence, self.initial_hold, self.allow_hold)
-                    {
-                        matched_queues.insert(queue_index);
-                    }
-                }
-            }
-            if matched_queues.len() > before && first_valid_path.is_empty() {
-                *first_valid_path = path.clone();
-            }
-            return matched_queues.len() == self.queue_total;
+            return Arc::new(HashMap::new());
         }
 
-        let mut remaining_ids: Vec<u16> = remaining.iter().map(|op| placement_fingerprint(op.placement)).collect();
+        let mut remaining_ids: Vec<usize> = remaining.iter().map(|operation| operation.id).collect();
         remaining_ids.sort_unstable();
         let row_key: Vec<u8> = row_map.iter().map(|row| *row as u8).collect();
-        let prefix_key: Vec<u8> = path.iter().map(|step| piece_index(piece_char(step.placement.piece.shape)) as u8).collect();
-        if !memo.insert((board, remaining_ids, row_key, prefix_key)) { return false; }
+        let state_key = (board, remaining_ids, row_key);
+        if let Some(cached) = memo.get(&state_key) { return cached.clone(); }
 
+        let mut suffixes: HashMap<Vec<char>, Vec<PathStep>> = HashMap::new();
         for index in 0..remaining.len() {
-            if self.cancel.load(Ordering::Relaxed) { return false; }
+            if self.cancel.load(Ordering::Relaxed) || self.output_truncated.load(Ordering::Relaxed)
+                || self.probability_coverage_is_complete()
+            { break; }
             let operation = remaining[index];
             let Some(current_y) = row_map.iter().position(|row| *row == operation.y as usize) else { continue; };
             let target = Piece::new(operation.shape, operation.orientation).with(bl(operation.x, current_y as i32));
             let target_cells = placement_cells(target);
 
-            // A cleared row inside the mino's vertical span would distort the
-            // target shape. Such an order is not a valid build-up dependency.
+            // Original-frame rows can have gaps. Once previous line clears are
+            // applied, row_map compresses those surviving rows and must recover
+            // exactly the ordinary four-cell shape represented by `target`.
             let mut mapped_cells = Vec::with_capacity(4);
             let mut mapping_valid = true;
             for (x, original_y) in operation.cells {
@@ -1237,7 +1395,9 @@ impl GeometrySearch<'_> {
                 };
                 mapped_cells.push((x, mapped_y as i32));
             }
-            if !mapping_valid || mapped_cells.iter().any(|cell| !target_cells.contains(cell)) { continue; }
+            if !mapping_valid || mapped_cells.len() != 4
+                || mapped_cells.iter().any(|cell| !target_cells.contains(cell))
+            { continue; }
 
             let cache_key = (board, operation.piece_char);
             let moves = self.move_cache.read().ok().and_then(|cache| cache.get(&cache_key).cloned());
@@ -1245,32 +1405,41 @@ impl GeometrySearch<'_> {
                 moves
             } else {
                 let spawn_y = (board.well_top() as i32 + 4).max(20).min(59);
-                let generated = Arc::new(self.rules.generate_minimized_moves(board, spawn_placement(char_to_shape(operation.piece_char).unwrap(), spawn_y)));
+                let generated = Arc::new(self.rules.generate_minimized_moves(
+                    board,
+                    spawn_placement(char_to_shape(operation.piece_char).unwrap(), spawn_y),
+                ));
                 if let Ok(mut cache) = self.move_cache.write() {
                     if let Some(existing) = cache.get(&cache_key) {
                         existing.clone()
                     } else if cache.len() < MAX_MOVE_CACHE_ENTRIES {
                         cache.insert(cache_key, generated.clone());
                         generated
-                    } else {
-                        generated
-                    }
+                    } else { generated }
                 } else { generated }
             };
-            let target_id = placement_fingerprint(target);
-            if !moves.iter().any(|candidate| placement_fingerprint(*candidate) == target_id) { continue; }
+            let reachable_placement = moves.iter().find(|candidate| {
+                let candidate_cells = placement_cells(**candidate);
+                candidate_cells.iter().all(|cell| target_cells.contains(cell))
+                    && target_cells.iter().all(|cell| candidate_cells.contains(cell))
+            }).copied();
+            let Some(reachable_placement) = reachable_placement else { continue; };
 
             let mut preview = board;
             let mut overlaps = false;
             for (x, y) in target_cells {
-                if !(0..10).contains(&x) || !(0..self.height as i32).contains(&y) || preview.is_occupied_at(xy(x, y)) {
+                if !(0..10).contains(&x) || !(0..self.height as i32).contains(&y)
+                    || preview.is_occupied_at(xy(x, y))
+                {
                     overlaps = true;
                     break;
                 }
                 preview.set_at(xy(x, y));
             }
             if overlaps { continue; }
-            let full_rows: Vec<usize> = (0..row_map.len()).filter(|y| (0..10).all(|x| preview.is_occupied_at(xy(x, *y as i32)))).collect();
+            let full_rows: Vec<usize> = (0..row_map.len())
+                .filter(|y| (0..10).all(|x| preview.is_occupied_at(xy(x, *y as i32))))
+                .collect();
             let mut next_board = board;
             if target.place_on_and_clear_lines(&mut next_board).is_none() { continue; }
             let mut next_row_map = Vec::with_capacity(row_map.len().saturating_sub(full_rows.len()));
@@ -1279,14 +1448,30 @@ impl GeometrySearch<'_> {
             }
 
             remaining.remove(index);
-            path.push(PathStep { placement: target, lines: full_rows.len().min(4) as u8, geometry: Some(operation) });
-            if self.find_build_orders(next_board, &next_row_map, remaining, path, memo, matched_queues, first_valid_path) {
-                return true;
-            }
-            path.pop();
+            let child_suffixes = self.collect_build_order_suffixes(next_board, &next_row_map, remaining, memo);
             remaining.insert(index, operation);
+
+            let step = PathStep {
+                // Keep Bitris' canonical reachable orientation for Fumen output.
+                placement: reachable_placement,
+                lines: full_rows.len().min(4) as u8,
+                geometry: Some(operation),
+            };
+            for (suffix_order, suffix_path) in child_suffixes.iter() {
+                let mut order = Vec::with_capacity(suffix_order.len() + 1);
+                order.push(operation.piece_char);
+                order.extend(suffix_order.iter().copied());
+                if suffixes.contains_key(&order) { continue; }
+                let mut path = Vec::with_capacity(suffix_path.len() + 1);
+                path.push(step.clone());
+                path.extend(suffix_path.iter().cloned());
+                suffixes.insert(order, path);
+            }
         }
-        false
+
+        let suffixes = Arc::new(suffixes);
+        memo.insert(state_key, suffixes.clone());
+        suffixes
     }
 
 }
@@ -1528,39 +1713,65 @@ fn build_geometry_candidates(
     let mut candidates = Vec::new();
     let mut seen = HashSet::new();
     let orientations = [Orientation::North, Orientation::East, Orientation::South, Orientation::West];
+
     for piece_char in PIECES {
         let shape = char_to_shape(piece_char).unwrap();
         for orientation in orientations {
-            for y in 0..height as i32 {
-                for x in 0..10i32 {
-                    let placement = Piece::new(shape, orientation).with(bl(x, y));
-                    let piece = placement.to_cc_placement();
-                    if !(0..10).contains(&piece.position.cx) || !(0..height as i32).contains(&piece.position.cy) { continue; }
-                    let fumen_piece = FumenPiece {
-                        kind: shape_to_fumen_type(shape),
-                        rotation: orientation_to_fumen(orientation),
-                        x: piece.position.cx as u32,
-                        y: piece.position.cy as u32,
-                    };
-                    let occupied_cells = fumen_piece_cells(&fumen_piece);
+            // Build the ordinary piece in a normalized local coordinate frame.
+            // Its distinct local rows are then mapped to any strictly
+            // increasing rows in the original field. This models a piece that
+            // is contiguous after line clears even when its final static cell
+            // set has gaps between those original rows.
+            let template = Piece::new(shape, orientation).with(bl(0, 0));
+            let template_cells = placement_cells(template);
+            let min_x = template_cells.iter().map(|cell| cell.0).min().unwrap_or(0);
+            let min_y = template_cells.iter().map(|cell| cell.1).min().unwrap_or(0);
+            let mut local_rows: Vec<i32> = template_cells.iter().map(|cell| cell.1 - min_y).collect();
+            local_rows.sort_unstable();
+            local_rows.dedup();
+            let row_count = local_rows.len();
+            if row_count == 0 || row_count > height { continue; }
+            let max_x = template_cells.iter().map(|cell| cell.0 - min_x).max().unwrap_or(0);
+            let width = (max_x + 1) as usize;
+            if width > 10 { continue; }
+
+            let local_cells: Vec<(i32, usize)> = template_cells.iter().map(|(cell_x, cell_y)| {
+                let local_row = (cell_y - min_y) as usize;
+                let row_index = local_rows.binary_search(&(local_row as i32)).unwrap();
+                (*cell_x - min_x, row_index)
+            }).collect();
+
+            let row_mappings = increasing_combinations(height, row_count);
+            for x in 0..=(10 - width) as i32 {
+                for mapped_rows in &row_mappings {
+                    let mut occupied_cells = [(0i32, 0i32); 4];
                     let mut mask = 0u128;
                     let mut valid = true;
-                    for (cell_x, cell_y) in occupied_cells {
+                    for (cell_index, (relative_x, row_index)) in local_cells.iter().enumerate() {
+                        let cell_x = x + *relative_x;
+                        let cell_y = mapped_rows[*row_index] as i32;
                         if !(0..10).contains(&cell_x) || !(0..height as i32).contains(&cell_y) {
                             valid = false;
                             break;
                         }
-                        mask |= 1u128 << (cell_y as usize * 10 + cell_x as usize);
+                        let bit = 1u128 << (cell_y as usize * 10 + cell_x as usize);
+                        if mask & bit != 0 || occupied & bit != 0 {
+                            valid = false;
+                            break;
+                        }
+                        mask |= bit;
+                        occupied_cells[cell_index] = (cell_x, cell_y);
                     }
-                    if !valid || mask.count_ones() != 4 || mask & occupied != 0 { continue; }
+                    if !valid || mask.count_ones() != 4 { continue; }
                     if !seen.insert((piece_char, mask)) { continue; }
+                    let id = candidates.len();
                     candidates.push(GeometryPlacement {
-                        placement,
+                        id,
                         piece_char,
                         shape,
                         orientation,
-                        x,
-                        y,
+                        x: x - min_x,
+                        y: mapped_rows[0] as i32 - min_y,
                         mask,
                         cells: occupied_cells,
                     });
@@ -1568,6 +1779,7 @@ fn build_geometry_candidates(
             }
         }
     }
+
     let mut by_cell = vec![Vec::new(); cells];
     for (index, candidate) in candidates.iter().enumerate() {
         let mut mask = candidate.mask;
@@ -1579,6 +1791,36 @@ fn build_geometry_candidates(
     }
     for options in &mut by_cell { options.sort_unstable(); }
     Ok((candidates, by_cell, holes))
+}
+
+// All strictly increasing selections of `count` rows from [0, height).
+// The maximum search height is ten, so materializing these small combinations
+// is both simpler and cheaper than adding an iterator dependency.
+fn increasing_combinations(height: usize, count: usize) -> Vec<Vec<usize>> {
+    fn visit(
+        height: usize,
+        count: usize,
+        next: usize,
+        current: &mut Vec<usize>,
+        output: &mut Vec<Vec<usize>>,
+    ) {
+        if current.len() == count {
+            output.push(current.clone());
+            return;
+        }
+        let needed = count - current.len();
+        if height < needed || next > height - needed { return; }
+        for row in next..=height - needed {
+            current.push(row);
+            visit(height, count, row + 1, current, output);
+            current.pop();
+        }
+    }
+    let mut output = Vec::new();
+    if count > 0 && count <= height {
+        visit(height, count, 0, &mut Vec::with_capacity(count), &mut output);
+    }
+    output
 }
 
 fn orientation_to_fumen(orientation: Orientation) -> RotationState {
@@ -1775,24 +2017,33 @@ impl SearchContext<'_> {
                 mapped_cells[cell_index] = (*x, expanded_row_map[*y as usize] as i32);
             }
             let min_x = dynamic_cells.iter().map(|cell| cell.0).min().unwrap_or(0);
-            let min_y = dynamic_cells.iter().map(|cell| cell.1).min().unwrap_or(0);
             let shape = placement.piece.shape;
             let orientation = placement.piece.orientation;
-            let geometry = if mapping_valid && min_y >= 0 && (min_y as usize) < expanded_row_map.len() {
-                let original_y = expanded_row_map[min_y as usize] as i32;
-                let original_placement = Piece::new(shape, orientation).with(bl(min_x, original_y));
-                let original_cells = placement_cells(original_placement);
-                if mapped_cells.iter().all(|cell| original_cells.contains(cell)) {
-                    Some(GeometryPlacement {
-                        placement: original_placement,
-                        piece_char,
-                        shape,
-                        orientation,
-                        x: min_x,
-                        y: original_y,
-                        mask: 0,
-                        cells: original_cells,
-                    })
+            let geometry = if mapping_valid {
+                let original_y = mapped_cells.iter().map(|cell| cell.1).min().unwrap_or(0);
+                let mut original_cells = [(0i32, 0i32); 4];
+                if mapped_cells.len() == 4 {
+                    original_cells.copy_from_slice(&mapped_cells);
+                    let mut mask = 0u128;
+                    for (cell_x, cell_y) in original_cells {
+                        if !(0..10).contains(&cell_x) || !(0..10).contains(&cell_y) {
+                            mapping_valid = false;
+                            break;
+                        }
+                        mask |= 1u128 << (cell_y as usize * 10 + cell_x as usize);
+                    }
+                    if mapping_valid {
+                        Some(GeometryPlacement {
+                            id: placed,
+                            piece_char,
+                            shape,
+                            orientation,
+                            x: min_x,
+                            y: original_y,
+                            mask,
+                            cells: original_cells,
+                        })
+                    } else { None }
                 } else { None }
             } else { None };
 
@@ -1853,26 +2104,28 @@ fn collect_valid_build_orders(
         board: Board64,
         row_map: &[usize],
         remaining: &mut Vec<GeometryPlacement>,
-        prefix: &mut Vec<char>,
-        results: &mut HashSet<Vec<char>>,
-        memo: &mut HashSet<(Board64, Vec<u16>, Vec<u8>, Vec<u8>)>,
+        memo: &mut HashMap<(Board64, Vec<usize>, Vec<u8>), Arc<HashSet<Vec<char>>>>,
         rules: &MoveRules<'static, SrsKickTable>,
         move_cache: &MoveCache,
         cancel: &AtomicBool,
-    ) {
-        if cancel.load(Ordering::Relaxed) { return; }
+        height: usize,
+    ) -> Arc<HashSet<Vec<char>>> {
+        if cancel.load(Ordering::Relaxed) { return Arc::new(HashSet::new()); }
         if remaining.is_empty() {
-            if board.is_empty() { results.insert(prefix.clone()); }
-            return;
+            let mut terminal = HashSet::new();
+            if board.is_empty() { terminal.insert(Vec::new()); }
+            return Arc::new(terminal);
         }
-        let mut remaining_ids: Vec<u16> = remaining.iter().map(|op| placement_fingerprint(op.placement)).collect();
+
+        let mut remaining_ids: Vec<usize> = remaining.iter().map(|operation| operation.id).collect();
         remaining_ids.sort_unstable();
         let row_key: Vec<u8> = row_map.iter().map(|row| *row as u8).collect();
-        let prefix_key: Vec<u8> = prefix.iter().map(|piece| piece_index(*piece) as u8).collect();
-        if !memo.insert((board, remaining_ids, row_key, prefix_key)) { return; }
+        let state_key = (board, remaining_ids, row_key);
+        if let Some(cached) = memo.get(&state_key) { return cached.clone(); }
 
+        let mut suffixes = HashSet::new();
         for index in 0..remaining.len() {
-            if cancel.load(Ordering::Relaxed) { return; }
+            if cancel.load(Ordering::Relaxed) { break; }
             let operation = remaining[index];
             let Some(current_y) = row_map.iter().position(|row| *row == operation.y as usize) else { continue; };
             let target = Piece::new(operation.shape, operation.orientation).with(bl(operation.x, current_y as i32));
@@ -1886,7 +2139,9 @@ fn collect_valid_build_orders(
                 };
                 mapped_cells.push((x, mapped_y as i32));
             }
-            if !mapping_valid || mapped_cells.iter().any(|cell| !target_cells.contains(cell)) { continue; }
+            if !mapping_valid || mapped_cells.len() != 4
+                || mapped_cells.iter().any(|cell| !target_cells.contains(cell))
+            { continue; }
 
             let cache_key = (board, operation.piece_char);
             let cached = move_cache.read().ok().and_then(|cache| cache.get(&cache_key).cloned());
@@ -1894,7 +2149,10 @@ fn collect_valid_build_orders(
                 cached
             } else {
                 let spawn_y = (board.well_top() as i32 + 4).max(20).min(59);
-                let generated = Arc::new(rules.generate_minimized_moves(board, spawn_placement(operation.shape, spawn_y)));
+                let generated = Arc::new(rules.generate_minimized_moves(
+                    board,
+                    spawn_placement(operation.shape, spawn_y),
+                ));
                 if let Ok(mut cache) = move_cache.write() {
                     if let Some(existing) = cache.get(&cache_key) {
                         existing.clone()
@@ -1904,19 +2162,28 @@ fn collect_valid_build_orders(
                     } else { generated }
                 } else { generated }
             };
-            if !moves.iter().any(|candidate| placement_fingerprint(*candidate) == placement_fingerprint(target)) { continue; }
+            let reachable = moves.iter().any(|candidate| {
+                let candidate_cells = placement_cells(*candidate);
+                candidate_cells.iter().all(|cell| target_cells.contains(cell))
+                    && target_cells.iter().all(|cell| candidate_cells.contains(cell))
+            });
+            if !reachable { continue; }
 
             let mut preview = board;
             let mut overlaps = false;
             for (x, y) in target_cells {
-                if !(0..10).contains(&x) || !(0..64).contains(&y) || preview.is_occupied_at(xy(x, y)) {
+                if !(0..10).contains(&x) || !(0..height as i32).contains(&y)
+                    || preview.is_occupied_at(xy(x, y))
+                {
                     overlaps = true;
                     break;
                 }
                 preview.set_at(xy(x, y));
             }
             if overlaps { continue; }
-            let full_rows: Vec<usize> = (0..row_map.len()).filter(|y| (0..10).all(|x| preview.is_occupied_at(xy(x, *y as i32)))).collect();
+            let full_rows: Vec<usize> = (0..row_map.len())
+                .filter(|y| (0..10).all(|x| preview.is_occupied_at(xy(x, *y as i32))))
+                .collect();
             let mut next_board = board;
             if target.place_on_and_clear_lines(&mut next_board).is_none() { continue; }
             let mut next_row_map = Vec::with_capacity(row_map.len().saturating_sub(full_rows.len()));
@@ -1925,23 +2192,31 @@ fn collect_valid_build_orders(
             }
 
             remaining.remove(index);
-            prefix.push(operation.piece_char);
-            recurse(next_board, &next_row_map, remaining, prefix, results, memo, rules, move_cache, cancel);
-            prefix.pop();
+            let child_suffixes = recurse(next_board, &next_row_map, remaining, memo, rules, move_cache, cancel, height);
             remaining.insert(index, operation);
+            for suffix in child_suffixes.iter() {
+                let mut order = Vec::with_capacity(suffix.len() + 1);
+                order.push(operation.piece_char);
+                order.extend(suffix.iter().copied());
+                suffixes.insert(order);
+            }
         }
+
+        let suffixes = Arc::new(suffixes);
+        memo.insert(state_key, suffixes.clone());
+        suffixes
     }
 
-    let mut remaining = operations.to_vec();
-    let mut prefix = Vec::with_capacity(operations.len());
-    let mut results = HashSet::new();
-    let mut memo = HashSet::new();
-    let operation_height = operations.iter().flat_map(|operation| operation.cells.iter().map(|cell| cell.1.max(0) as usize + 1)).max().unwrap_or(0);
+    let operation_height = operations.iter()
+        .flat_map(|operation| operation.cells.iter().map(|cell| cell.1.max(0) as usize + 1))
+        .max().unwrap_or(0);
     let initial_height = height.max(board.well_top() as usize).max(operation_height).min(64);
     let row_map: Vec<usize> = (0..initial_height).collect();
-    recurse(board, &row_map, &mut remaining, &mut prefix, &mut results, &mut memo, &rules, &move_cache, cancel);
-    log_progress(&logs, format!("Percent success reuse: derived {} reachable build-order sequence(s) from one solved layout.", results.len()));
-    results
+    let mut remaining = operations.to_vec();
+    let mut memo = HashMap::new();
+    let orders = recurse(board, &row_map, &mut remaining, &mut memo, &rules, &move_cache, cancel, height);
+    log_progress(&logs, format!("Percent success reuse: derived {} reachable build-order sequence(s) from one solved layout.", orders.len()));
+    (*orders).clone()
 }
 
 fn encode_path_fumen(start: &fumen::Page, steps: &[PathStep]) -> Result<String, String> {
@@ -2299,6 +2574,22 @@ mod tests {
         assert_eq!((50 - board.count_blocks() as usize) / 4, 5);
     }
 
+    #[test]
+    fn geometry_candidates_allow_pieces_to_span_rows_cleared_earlier() {
+        let board = Board64::blank();
+        let (candidates, _, _) = build_geometry_candidates(board, 5).unwrap();
+        let has_row_skipping_vertical_i = candidates.iter().any(|candidate| {
+            if candidate.piece_char != 'I' { return false; }
+            let mut xs: Vec<i32> = candidate.cells.iter().map(|cell| cell.0).collect();
+            xs.sort_unstable();
+            xs.dedup();
+            let mut ys: Vec<i32> = candidate.cells.iter().map(|cell| cell.1).collect();
+            ys.sort_unstable();
+            xs.len() == 1 && ys == vec![0, 2, 3, 4]
+        });
+        assert!(has_row_skipping_vertical_i, "expected a vertical I occupying original rows 0, 2, 3, and 4");
+    }
+
     fn one_column_four_line_well() -> Board64 {
         let mut board = Board64::blank();
         for y in 0..4 {
@@ -2514,6 +2805,16 @@ mod path_algorithm_tests {
     }
 
     #[test]
+    fn visited_trie_does_not_turn_a_false_branch_into_a_false_cache_hit_when_another_branch_is_unknown() {
+        let mut trie = super::VisitedTrie::default();
+        trie.set_exact(&['T', 'O'], false);
+        trie.set_pattern(&[Some('T'), None, Some('I'), Some('S')], true);
+        // The exact branch says false, but a wildcard branch is still unknown
+        // at this depth. Only a full search may decide this concrete sequence.
+        assert_eq!(trie.get(&['T', 'O']), None);
+    }
+
+    #[test]
     fn forward_hold_expansion_matches_solution_finder_order_lookup() {
         let expanded = super::forward_hold_sequences(&['T', 'I', 'O'], 2);
         let expected: HashSet<Vec<char>> = [vec!['T', 'O'], vec!['T', 'I'], vec!['I', 'O'], vec!['I', 'T']].into_iter().collect();
@@ -2585,15 +2886,45 @@ mod path_algorithm_tests {
     }
 
     #[test]
-    fn unconstrained_bag_pool_omits_permutations_but_keeps_bag_counters() {
-        let queue = super::build_unconstrained_queue("IOSZLJ", 4, 0, 5, true).unwrap();
-        let pool = super::PathPatternPool::build(&[], &[Vec::new()], 5, true, None, Some(&queue)).unwrap();
-        assert!(pool.skip_queue_order);
-        assert!(pool.all_pieces.is_empty());
-        assert!(pool.valid_pieces.is_empty());
-        assert_eq!(pool.input_sequence_count, 0);
-        assert_eq!(pool.counter_specs.len(), 1);
-        assert_eq!(pool.counter_specs[0].counts, super::piece_counts(&['I','O','S','Z','L','J']));
+    fn default_unordered_bag_uses_full_pattern_counters_and_java_hold_pools() {
+        let raw = super::expand_patterns("*p7, *p3", 9).unwrap();
+        assert_eq!(raw.len(), 211_680);
+        let (selected, pop_count) = super::select_queue_sequences(raw.clone(), 7, true).unwrap();
+        assert_eq!(pop_count, 8);
+        assert_eq!(selected.len(), 35_280);
+
+        let queue = super::build_unconstrained_queue("IOTSZLJ", 3, 0, 7, true).unwrap();
+        assert_eq!(queue.max_draws, 10);
+        let mut pool = super::PathPatternPool::build(&raw, &selected, 7, true, None, None).unwrap();
+        pool.counter_specs = super::build_unconstrained_counter_specs(&queue);
+
+        assert_eq!(pool.input_sequence_count, 35_280);
+        assert_eq!(pool.specified_piece_indices.len(), 35_280);
+        assert_eq!(pool.all_pieces.len(), 216_720);
+        assert_eq!(pool.valid_pieces.len(), 35_280);
+        assert_eq!(pool.counter_specs.len(), 35);
+        assert!(pool.counter_specs.iter().all(|spec| spec.counts.iter().map(|count| *count as usize).sum::<usize>() == 10));
+        assert!(!pool.skip_queue_order);
+        assert!(pool.unconstrained_queue.is_none());
+    }
+
+    #[test]
+    #[ignore = "full default-board parity regression; run explicitly with cargo test -- --ignored"]
+    fn default_fumen_matches_java_path_and_probability_counts() {
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let path = super::run(
+            "path", "v115@9gB8HeC8EeF8BeH8CeC8JeAgH", 1, 5, "*p7, *p3",
+            true, None, true, "IOTSZLJ", 3, 0, false, 8, 5, &cancel, logs.clone(),
+        ).unwrap();
+        assert!(path.console.contains("Found path [unique] = 250"), "{}", path.console);
+        assert!(path.console.contains("Found path [minimal] = 130"), "{}", path.console);
+
+        let percent = super::run(
+            "percent", "v115@9gB8HeC8EeF8BeH8CeC8JeAgH", 1, 5, "*p7, *p3",
+            true, None, true, "IOTSZLJ", 3, 0, false, 8, 5, &cancel, logs,
+        ).unwrap();
+        assert!(percent.console.contains("success = 100.00% (35280/35280)"), "{}", percent.console);
     }
 
     #[test]

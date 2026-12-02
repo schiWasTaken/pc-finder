@@ -57,3 +57,17 @@ Then run the Java reference fixtures and compare the output counts, queue covera
 - The 02 / Queue summary now counts pieces already used in the current bag, known current-bag queue entries, and a hold piece assigned to that bag. It no longer omits current-bag known pieces from the displayed known count.
 
 These are source-level changes only. Java reference behavior was reproduced for the known-T-used fixture, and the frontend JavaScript passed `node --check`; the Rust source could not be compiled in this environment because Cargo/rustc are unavailable. The user should run `cargo test` and `cargo build --release` before treating this archive as a verified build.
+
+## 2026-12-02 follow-up: line-clear row-skipping geometry (source patch; not yet verified)
+
+The default Fumen regression exposed a geometry-model limitation: the earlier candidate generator only emitted pieces whose occupied rows were contiguous in the original field. Java's build-up model can place a piece after an earlier line clear has removed an intervening row, so its final cells can occupy non-contiguous original row indices while being contiguous in the live board.
+
+The current source patch changes the geometry pipeline as follows:
+
+- Candidate generation maps each piece's occupied local row levels to every strictly increasing selection of original field rows. Exact-cover candidates therefore include row-spanning placements such as a vertical I in original rows 0, 2, 3, and 4.
+- Each geometry candidate receives a stable unique ID. Layout identity no longer depends on a rotation/pivot fingerprint that can collide when row mappings differ.
+- Build-up validation uses the live `row_map` after line clears to ensure the candidate's original-frame cells become the correct contiguous live placement, then matches reachable Bitris placements by occupied-cell set.
+- Build-order recursion memoizes reachable suffix orders by board, remaining geometry IDs, and row map, rather than by the full chronological prefix.
+- The unrestricted-bag Probability route collects only the union of covered requested queue indices and skips Path HTML/Fumen and Minimal-dominance work. It stops once every requested queue is proven covered; otherwise it completes the geometry search or marks a cancelled/incomplete result.
+
+An ignored regression asserts the Java reference counts (250 Unique, 130 Minimal, and 35,280/35,280 Probability) for the default Fumen. The regression is included but has not been compiled or executed here. The previous source-level row-contiguous limitation is the specific issue this patch addresses; broader Java parity and runtime performance still need validation on a machine with Cargo and the Rust toolchain.

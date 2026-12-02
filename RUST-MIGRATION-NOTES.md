@@ -169,12 +169,34 @@ Pinned Java source references used for this pass (Solution Finder commit `0e7c93
 - `ReverseOrderLookUp`: https://github.com/knewjade/solution-finder/blob/0e7c935a5399159a3d9c42fb8721e3c6842ae17d/src/main/java/common/order/ReverseOrderLookUp.java
 - `BuildUp`: https://github.com/knewjade/solution-finder/blob/0e7c935a5399159a3d9c42fb8721e3c6842ae17d/src/main/java/common/buildup/BuildUp.java
 
-## Unconstrained-bag Path search and special-filter replay
+## Unconstrained-bag handling in the Tetris Workout second layer
 
-When Path is launched with no active piece, visible queue, or preloaded hold, the Rust backend no longer expands the generated unknown-bag pattern into concrete queue permutations. It builds compact piece-count multisets from the remaining current-bag pieces and the unknown second/third-bag draw counts, then checks reachable placement orders by choosing arbitrary unused pieces from each bag as they are drawn. The check retains the 7-bag no-duplicate rule within each bag and the normal one-slot hold behavior. This removes chronological permutation enumeration without treating pieces from different bags as one unrestricted pool. Since no concrete queue coverage is enumerated in this mode, Path labels coverage as unavailable and keeps Minimal identical to Unique; Percent remains the mode for exact queue probability.
+This section describes the frontend Tetris Workout target-order worker, not the first-stage Path/Probability solver. When the second layer has no active piece, visible queue, or preloaded hold, it does not impose a chronological queue order. It checks reachable target-layout orders by choosing arbitrary unused pieces from each configured bag as they are drawn, retaining the 7-bag no-duplicate rule and one-slot hold behavior. This avoids rejecting a valid B2B/Combo/Quad End setup merely because no chronological queue was supplied. The first-stage Path/Probability solver separately retains the exact hold-aware queue-prefix coverage described in the 2026-12-02 default-parity section below.
 
 The Tetris Workout target-order worker keeps Quad End as a final I-piece four-line clear. Its terminal memo distinction and success test therefore do not add a second, redundant all-clear requirement beyond the target search's completed empty-board check. The native B2B replay verifier now reuses the replay's general spin classification, including non-T immobility-based all-spins, rather than reclassifying difficult spin clears as T-only.
 
 ## History-only queue-filter regression
 
 When no active piece, visible queue, or preloaded hold is entered, `buildQueueCheckConfig` now distinguishes a completely unknown bag from a bag with used-piece history. The former skips queue checks; the latter passes the remaining current-bag piece set to the second-layer worker. This lets alternative placement orders such as `L-O-J-S-I` be checked against a bag where T has already been used, without inventing a chronological order.
+
+## 2026-12-02 default Path and probability parity
+
+The default no-information pattern `*p7, *p3` exposed a distinction that the earlier unordered-bag fast path had collapsed. For a seven-placement Path target with Hold enabled, Solution Finder uses:
+
+- 7 placements (`maxDepth`),
+- 8 original queue draws (`popCount`), and
+- the complete 10-piece source pattern for allowed piece-count multisets.
+
+Those counts are not interchangeable. The Rust implementation now retains a bounded 9-token source prefix for the forward/reverse hold transforms, builds the 8-token original queue-prefix set separately, and constructs allowed piece counters from the full current- and next-bag draw counts. The 216,720 hold-reachable 8-token orders are used only for Unique/Minimal coverage dominance. The 35,280 original 8-draw queue prefixes are used for displayed queue coverage and Percent probability. Unknown queue chronology is not tested as a single fixed order.
+
+For the default Fumen `v115@9gB8HeC8EeF8BeH8CeC8JeAgH` with `*p7, *p3`, the pinned Java reference gives 250 Unique and 130 Minimal results. An ignored Rust integration regression now asserts those two values, along with 100.00% (`35,280/35,280`) Percent coverage. A smaller non-ignored pool test checks the source-prefix, hold-expanded, and full-bag counter cardinalities.
+
+Percent uses the same geometry and Java-compatible reverse-hold coverage mapping for a completely unordered generated bag, instead of performing a separate reachability search for each of the 35,280 queue prefixes. This avoids reporting an exact 0% when the expensive per-queue fallback has unresolved/truncated searches; incomplete geometry enumeration is explicitly reported as a lower bound. For constrained/manual patterns or preloaded hold, the existing per-queue Percent search remains in use and distinguishes unresolved searches from proven failures.
+
+The first-stage Unique layout pool is also the source for the B2B, Combo, and Quad End target-order search. Correcting the queue/bag counter pool therefore restores candidate layouts that were previously rejected before these second-stage filters could inspect alternate placement orders. Their individual special-condition checks remain in the Tetris Workout worker: B2B chain preservation, consecutive line-clear Combo, and a terminal I-piece quad on an empty board.
+
+## 2026-12-02 row-skipping geometry follow-up
+
+A static piece layout can contain gaps between a piece's original-frame row coordinates when an earlier line clear removes the intervening live-board row. The previous Rust candidate generator incorrectly required those rows to be contiguous before any build-up order was applied. The updated source enumerates increasing mappings of a piece's occupied row levels to original field rows, then relies on the build-up `row_map` to prove that a given operation becomes a normal contiguous placement at its position in the order. Candidate IDs distinguish such mapped placements, and the build-up search memoizes suffix orders by board, remaining candidate IDs, and row map.
+
+The unrestricted-bag Probability path now has a coverage-only execution mode: it unions matches against the requested queue-prefix indices, avoids rendering/export and Minimal subset comparisons, and can stop once full requested coverage is proven. These changes are source-level only; the default fixture asserting 250 Unique, 130 Minimal, and 100.00% Probability is present as an ignored test but still requires a local Rust build and execution.

@@ -1092,6 +1092,10 @@
         try {
           updatePattern();
           const pattern = state.lastPattern;
+          const generatedPatternInfo = $('manualPatternToggle').checked ? null : makePattern();
+          const queueInputs = getInputs();
+          const skipQueueOrder = !!generatedPatternInfo
+            && !queueInputs.current && queueInputs.queue.length === 0 && !queueInputs.hold;
           const tetfu = normalizeFumen($('fumenCodeInput').value);
           if (!pattern || !tetfu) { output.textContent = 'Probability unavailable for the current input.'; return; }
           const page = editorPages && editorPages.length ? Math.max(1, Math.min(editorPages.length, editorPageIndex + 1)) : 1;
@@ -1106,6 +1110,10 @@
             treeDepth:Number($('treeDepth').value),
             hold:$('allowHold').checked ? 'use' : 'avoid',
             initialHold:$('manualPatternToggle').checked ? '' : $('holdPiece').value,
+            skipQueueOrder,
+            firstBagPieces: generatedPatternInfo?.currentRemaining?.join('') || '',
+            secondBagCount: generatedPatternInfo?.unknownNextCount || 0,
+            thirdBagCount: generatedPatternInfo?.thirdBagCount || 0,
             drop:$('dropMode').value
           };
           const result = await api('/api/run', {
@@ -1116,9 +1124,12 @@
           if (token !== probabilityRequestToken) return;
           lastSolverConsole = result.console || '';
           renderBackendConsole();
-          const match = String(result.console || '').match(/([0-9]+(?:\.[0-9]+)?)\s*%/);
+          const match = String(result.console || '').match(/success\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*%/i);
           if (result.exitCode === 0 && match) {
-            output.innerHTML = `<strong>${match[1]}%</strong> PC probability`;
+            const incomplete = /INCOMPLETE/i.test(String(result.console || ''));
+            output.innerHTML = incomplete
+              ? `<strong>≥${match[1]}%</strong> PC probability <span class="muted">(incomplete lower bound)</span>`
+              : `<strong>${match[1]}%</strong> PC probability`;
           } else {
             const firstLine = String(result.console || '').split('\n').find(line => line.trim()) || 'No output returned.';
             output.textContent = `Probability failed (exit ${result.exitCode}): ${firstLine}`;
@@ -1481,7 +1492,7 @@
       if (!pattern) return;
       const generatedPatternInfo = $('manualPatternToggle').checked ? null : makePattern();
       const queueInputs = getInputs();
-      const skipQueueOrder = mode === 'path' && !!generatedPatternInfo
+      const skipQueueOrder = !!generatedPatternInfo
         && !queueInputs.current && queueInputs.queue.length === 0 && !queueInputs.hold;
       let tetfu;
       try { tetfu = normalizeFumen($('fumenCodeInput').value); }
