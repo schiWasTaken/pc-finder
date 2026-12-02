@@ -15,7 +15,11 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 - The hidden Path classifier explores alternate placement orders for every distinct Minimal and Unique Path target. Visible B2B, Combo, and Quad End checks remain sourced from Unique targets. All completed orders preserve the Perfect Clear endpoint; when chronological input is known, each completed order is checked against current-piece, queue, bag and hold constraints. The second layer reports qualifying placement orders, not probabilities.
 - Save and restore board profiles.
 
-## Requirements
+## Running a packaged release
+
+For Windows users, [download](https://github.com/schiWasTaken/pc-finder/releases/tag/v0.1.0-beta) and run the compiled `pc-finder-backend.exe` which would be bundled with `index.html`
+
+## Development
 
 ### Running a development checkout
 
@@ -25,11 +29,7 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 
 Java and PowerShell are not required. The backend is written in Rust and binds only to `127.0.0.1:8765`.
 
-### Running a packaged release
-
-End users do **not** need Rust or Cargo. For a minimal Windows handoff, provide the compiled `pc-finder-backend.exe` and `index.html` together; the friend can run the executable directly. The v5 `start.bat` remains a developer launcher: it builds with Cargo when Cargo is installed, otherwise it looks for `pc-finder-backend.exe` beside the script. Build one executable per operating system and CPU target; a Windows executable cannot be used on Linux or macOS.
-
-## Quick start (development)
+## Development quick start
 
 1. Install stable Rust using [rustup](https://rustup.rs/).
 2. Extract or clone the repository.
