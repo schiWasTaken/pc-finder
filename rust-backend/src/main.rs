@@ -31,8 +31,9 @@ const PORT: u16 = 8765;
 #[derive(Clone)]
 struct AppState {
     app_root: PathBuf,
-    data_root: PathBuf,
+    profiles_root: PathBuf,
     profiles_file: PathBuf,
+    work_root: PathBuf,
     runs: Arc<Mutex<HashMap<String, RunInfo>>>,
     active: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     logs: Arc<Mutex<Vec<String>>>,
@@ -192,7 +193,7 @@ fn app_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or(Path::new(".")).to_path_buf()
 }
 
-fn data_root() -> PathBuf {
+fn profiles_root() -> PathBuf {
     let path = ProjectDirs::from("org", "PCFinder", "PC Finder")
         .map(|dirs| dirs.data_dir().to_path_buf())
         .unwrap_or_else(|| app_root().join(".pcfinder-data"));
@@ -200,13 +201,19 @@ fn data_root() -> PathBuf {
     path
 }
 
+fn work_root() -> PathBuf {
+    // Solver inputs and outputs are transient run artifacts, not application
+    // data. Keep each run self-contained under the user's visible temp folder.
+    std::env::temp_dir().join("PCFinder").join("runs")
+}
+
 #[tokio::main]
 async fn main() {
     let root = app_root();
-    let data = data_root();
-    let _ = std::fs::create_dir_all(data.join("output").join("PCFinder"));
-    let _ = std::fs::create_dir_all(data.join("input"));
-    let profiles_file = data.join("board-profiles.json");
+    let profiles = profiles_root();
+    let work = work_root();
+    let _ = std::fs::create_dir_all(&work);
+    let profiles_file = profiles.join("board-profiles.json");
     // Migrate profiles saved by the Java wrapper on first Rust-backend launch.
     if !profiles_file.exists() {
         let legacy_profiles = root.join("board-profiles.json");
@@ -215,13 +222,14 @@ async fn main() {
     let state = AppState {
         app_root: root,
         profiles_file,
-        data_root: data,
+        profiles_root: profiles,
+        work_root: work,
         runs: Arc::new(Mutex::new(HashMap::new())),
         active: Arc::new(Mutex::new(HashMap::new())),
         logs: Arc::new(Mutex::new(Vec::new())),
         workout_jobs: Arc::new(Mutex::new(HashMap::new())),
     };
-    push_log(&state.logs, format!("PC Finder Rust backend logging-v1 started (PID {}). Data directory: {}", process::id(), state.data_root.display()));
+    push_log(&state.logs, format!("PC Finder Rust backend logging-v1 started (PID {}). Temporary run workspace: {}. Persistent board profiles: {}", process::id(), state.work_root.display(), state.profiles_root.display()));
 
     let app = Router::new()
         .route("/", get(index))
@@ -249,7 +257,8 @@ async fn main() {
     };
     let url = format!("http://127.0.0.1:{PORT}/");
     println!("PC Finder Rust backend ready at {url}");
-    println!("Data directory: {}", state.data_root.display());
+    println!("Temporary run workspace: {}", state.work_root.display());
+    println!("Persistent board profiles: {}", state.profiles_file.display());
     println!("Keep this process running while using PC Finder. Press Ctrl+C to stop.");
     let open_url = url.clone();
     std::thread::spawn(move || {
@@ -293,18 +302,18 @@ async fn backend_logs(State(state): State<AppState>) -> Json<Value> {
 async fn config(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "configured": true,
-        "workingDirName": "Solver backend",
+        "workingDirName": "Temporary run workspace",
         "backendVersion": "logging-v1",
         "processId": std::process::id(),
-        "workingDir": state.data_root.to_string_lossy()
+        "workingDir": state.work_root.to_string_lossy()
     }))
 }
 
 async fn setup(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "configured": true,
-        "workingDir": state.data_root.to_string_lossy(),
-        "message": "The Rust solver is built in; no external solver folder is needed."
+        "workingDir": state.work_root.to_string_lossy(),
+        "message": "The Rust solver is built in. Run inputs and outputs are stored together in a temporary folder for each search."
     }))
 }
 
@@ -385,16 +394,14 @@ async fn run_solver(State(state): State<AppState>, Form(form): Form<RunForm>) ->
     let request_id = if valid_id(&form.request_id) { form.request_id.clone() } else { Uuid::new_v4().to_string() };
     push_log(&state.logs, format!("Accepted {} request {} (page {}, clear lines {}, hold {}, {} threads).", form.mode, request_id, form.page, form.clear_lines, form.hold, form.threads));
     let run_id = format!("{}_{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis(), &Uuid::new_v4().to_string()[..6]);
-    let input_dir = state.data_root.join("input");
-    let output_dir = state.data_root.join("output").join("PCFinder").join(&run_id);
-    if let Err(error) = tokio::fs::create_dir_all(&input_dir).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
-    }
+    // One visible, self-contained directory per run. The exact input files
+    // that produced a result sit beside its HTML/log outputs.
+    let output_dir = state.work_root.join(&run_id);
     if let Err(error) = tokio::fs::create_dir_all(&output_dir).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
     }
-    let field_path = input_dir.join(format!("{run_id}_field.txt"));
-    let pattern_path = input_dir.join(format!("{run_id}_patterns.txt"));
+    let field_path = output_dir.join("field.txt");
+    let pattern_path = output_dir.join("pattern.txt");
     if let Err(error) = tokio::fs::write(&field_path, format!("{}\n", form.tetfu.trim())).await {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
     }
@@ -526,7 +533,7 @@ async fn workout_start(
     let node_limit = request.node_limit;
     let queue_enabled = request.queue_check_config.is_some();
     push_log(&state.logs, format!(
-        "Tetris Workout native search accepted: job={}, layouts={}, kinds={:?}, node_limit={}, queue_constraints={}",
+        "Tetris Workout native search accepted: job={}, layouts={}, kinds={:?}, node_limit={}, queue_constraints={}, queue_check=terminal_only",
         job_id, layouts, kinds, node_limit, queue_enabled
     ));
 

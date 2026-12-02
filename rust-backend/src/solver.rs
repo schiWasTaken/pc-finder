@@ -538,6 +538,13 @@ struct GeometryPlacement {
     cells: [(i32, i32); 4],
 }
 
+// A Path result is "No line clear" when every placement before the final
+// Perfect Clear placement leaves the line count unchanged. The final placement
+// is intentionally excluded: it is expected to clear the completed field.
+fn has_prior_line_clear(line_counts: &[u8]) -> bool {
+    line_counts.iter().take(line_counts.len().saturating_sub(1)).any(|&lines| lines > 0)
+}
+
 struct CounterSpec {
     counts: [u8; 7],
 }
@@ -1255,8 +1262,9 @@ fn run_path(
                 let specified_count = matched.iter().filter(|index| specified_queue_set.contains(index)).count();
                 let count = (!pattern_pool.skip_queue_order).then_some(specified_count);
                 let probability = if pattern_pool.skip_queue_order { None } else { Some(specified_count as f64 * 100.0 / sequence_count as f64) };
-                let clears = steps.iter().any(|step| step.lines > 0);
-                fumen_results.push((code, label, count, probability, clears, minimal_indices.contains(&index)));
+                let line_counts = steps.iter().map(|step| step.lines).collect::<Vec<_>>();
+                let has_prior_clear = has_prior_line_clear(&line_counts);
+                fumen_results.push((code, label, count, probability, has_prior_clear, minimal_indices.contains(&index)));
             }
             Err(_) => fumen_omitted += 1,
         }
@@ -1270,19 +1278,19 @@ fn run_path(
         } else {
             html.push_str(&format!("<header><div>{visible_count} solutions <span style='color:#999'>[{} input sequences]</span></div></header>", sequence_count));
         }
-        let no_clear_count = fumen_results.iter().filter(|result| (!minimal_only || result.5) && !result.4).count();
-        let with_clear_count = fumen_results.iter().filter(|result| (!minimal_only || result.5) && result.4).count();
-        if no_clear_count > 0 {
-            html.push_str("<section id='notdeletedline'><h2>No line erasure</h2>");
-            for (code, label, count, probability, clears, is_minimal) in &fumen_results {
-                if !clears && (!minimal_only || *is_minimal) { push_path_result(&mut html, code, label, *count, *probability); }
+        let no_line_clear_count = fumen_results.iter().filter(|result| (!minimal_only || result.5) && !result.4).count();
+        let with_line_clear_count = fumen_results.iter().filter(|result| (!minimal_only || result.5) && result.4).count();
+        if no_line_clear_count > 0 {
+            html.push_str("<section id='notdeletedline'><h2>No line clear</h2>");
+            for (code, label, count, probability, has_prior_clear, is_minimal) in &fumen_results {
+                if !has_prior_clear && (!minimal_only || *is_minimal) { push_path_result(&mut html, code, label, *count, *probability); }
             }
             html.push_str("</section>");
         }
-        if with_clear_count > 0 {
-            html.push_str("<section id='deletedline'><h2>With line erasure</h2>");
-            for (code, label, count, probability, clears, is_minimal) in &fumen_results {
-                if *clears && (!minimal_only || *is_minimal) { push_path_result(&mut html, code, label, *count, *probability); }
+        if with_line_clear_count > 0 {
+            html.push_str("<section id='deletedline'><h2>With line clear</h2>");
+            for (code, label, count, probability, has_prior_clear, is_minimal) in &fumen_results {
+                if *has_prior_clear && (!minimal_only || *is_minimal) { push_path_result(&mut html, code, label, *count, *probability); }
             }
             html.push_str("</section>");
         }
@@ -1307,6 +1315,9 @@ fn run_path(
     console.push_str(&format!("Geometric placements = {}\n", candidates.len()));
     console.push_str(&format!("Exact-cover layouts = {complete_layouts}\nBuildable layouts = {buildable_layouts}\n"));
     console.push_str(&format!("Found path [unique] = {found}\nFound path [minimal] = {minimal_count}\n"));
+    let no_line_clear_results = fumen_results.iter().filter(|result| !result.4).count();
+    let with_line_clear_results = fumen_results.len().saturating_sub(no_line_clear_results);
+    console.push_str(&format!("No line clear = {no_line_clear_results}\nWith line clear = {with_line_clear_results}\n"));
     if pattern_pool.skip_queue_order {
         console.push_str("Queue sequence coverage = not calculated (no chronological queue information; unknown bag constraints checked on demand).\n");
         console.push_str("Minimal results = Unique results because queue-coverage dominance was not calculated. Use Percent mode for an exact queue probability.\n");
@@ -2478,7 +2489,7 @@ impl SearchContext<'_> {
 
             let mut preview = board;
             let mut overlaps = false;
-            for (x, y) in dynamic_cells {
+            for (x, y) in dynamic_cells.iter().copied() {
                 if !(0..10).contains(&x) || !(0..64).contains(&y) || preview.is_occupied_at(xy(x, y)) {
                     overlaps = true;
                     break;
@@ -2496,7 +2507,11 @@ impl SearchContext<'_> {
                 if !full_rows.contains(&row_index) { next_row_map.push(*original_row); }
             }
             let next_row_map_valid = mapping_valid;
-            path.push(PathStep { placement: *placement, lines: full_rows.len().min(4) as u8, geometry });
+            path.push(PathStep {
+                placement: *placement,
+                lines: full_rows.len().min(4) as u8,
+                geometry,
+            });
             let next_placed = placed + 1;
             let success = if next_placed == self.needed {
                 if next_board.is_empty() { self.record_solution(path, java_last_hold) } else { false }
@@ -2928,6 +2943,21 @@ fn permutations(allowed: &[char], target: usize, used: &mut [bool], current: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_no_line_clear_group_ignores_only_the_final_perfect_clear() {
+        // Earlier placements do not clear lines; the final placement makes PC.
+        assert!(!has_prior_line_clear(&[0, 0, 4]));
+        assert!(!has_prior_line_clear(&[0, 0, 1]));
+
+        // Any line clear before the final PC placement belongs in With line clear.
+        assert!(has_prior_line_clear(&[1, 0, 3]));
+        assert!(has_prior_line_clear(&[0, 2, 2]));
+
+        // A one-step path can only have its final PC clear.
+        assert!(!has_prior_line_clear(&[4]));
+        assert!(!has_prior_line_clear(&[]));
+    }
 
     #[test]
     fn expands_solution_finder_pattern_subset() {

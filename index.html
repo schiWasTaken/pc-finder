@@ -372,7 +372,7 @@
           <div class="card-head"><div><div class="eyebrow">03 / Search</div><h2 class="card-title">Solver settings</h2></div></div>
           <div class="card-body">
             <div class="search-constraints">
-              <div class="search-constraints-title" title="Tetris Workout checks reachable placement orders inside each Rust solver target layout. When current piece, hold, queue or bag history is known, compatible placement orders are enforced automatically during the search.">Extended path checks ⓘ</div>
+              <div class="search-constraints-title" title="Tetris Workout explores alternate reachable placement orders from each Unique Path result. It preserves the Perfect Clear endpoint and checks complete orders against known queue, bag and hold constraints.">Extended path checks ⓘ</div>
               <div class="search-constraints-options">
                 <label class="toggle-check"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
                 <label class="toggle-check"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
@@ -1785,9 +1785,11 @@
       if (!layouts.length) throw new Error(`No usable Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
 
       const searchBudgetMs = 100000;
-      const queueCheckConfig = buildQueueCheckConfig();
       const needsOrderAlternatives = kinds.includes('b2b') || kinds.includes('iQuad');
-      const nodeLimit = queueCheckConfig ? 50000 : (needsOrderAlternatives ? 30000 : 6000);
+      const queueCheckConfig = buildQueueCheckConfig();
+      // Keep the complete permutation search. Queue/hold feasibility is
+      // checked at completed Perfect Clear orders, not used to prune prefixes.
+      const nodeLimit = (needsOrderAlternatives || queueCheckConfig) ? 100000 : 50000;
       state.targetSearchCancelled = false;
       state.targetSearchRunId = runId;
       state.evaluationStatus = {
@@ -1798,7 +1800,7 @@
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
       $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} target layouts from Rust Path Unique; ${skipped.length} layouts skipped during Fumen conversion.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification, with layouts searched in parallel. Searching for ${kinds.map(kindLabel).join(' + ')} with a ${(searchBudgetMs/1000).toFixed(0)}-second second-layer budget. ${queueCheckConfig ? 'Known queue/hold constraints are applied automatically during order search.' : 'No queue/hold constraints are known; all target-piece orders are considered.'} Combo requires a line clear followed by uninterrupted line clears through the final perfect clear.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Each selected filter (${kinds.map(kindLabel).join(' + ')}) runs as an independent search pass; passes execute concurrently and share only reachability/queue caches. Each pass has its own search history, branch ordering and node limit. All target-piece placement permutations are explored; completed orders must preserve the Unique result's Perfect Clear and, when queue/hold information is known, pass a final queue-feasibility check. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear. The displayed search-state count is aggregated across selected filters.\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout conversion skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
 
@@ -1815,7 +1817,7 @@
         const verification = message.kind === 'b2b'
           ? `B2B chain preserved · ${spinCount} spin clear(s) · ${lines} total lines · Tetris Workout reachability verified`
           : message.kind === 'iQuad'
-            ? `Final I-piece quad · ${last?.__twLines || 0} lines · perfect clear · Tetris Workout reachability verified`
+            ? `Final I-piece quad · ${last?.__twLines || 0} lines · Tetris Workout reachability verified`
             : `${steps.some(step => step.__twLines > 0 && step.__twLines < 4 && step.__twSpin === 'none' && !step.__twAllClear) ? 'Includes an ordinary line clear · ' : ''}Continuous line clears · Tetris Workout reachability verified`;
         appendSpecialResult(message.kind, message.code, order, message.code, verification, false, 'Placement order', null, null, steps, true);
         $('consoleOutput').textContent += `[Tetris Workout verified] ${kindLabel(message.kind)}: ${order} · ${message.nodes} search states.\n`;
@@ -1890,7 +1892,7 @@
         $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
         if (kinds.includes('combo')) {
           const twComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine === 'tetris-workout').length;
-          $('consoleOutput').textContent += `Tetris Workout Combo search: ${twComboCount} reachable placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} total shared search states · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
+          $('consoleOutput').textContent += `Tetris Workout Combo search: ${twComboCount} reachable placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} aggregate search states across selected filters · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
         }
         return finalState;
       } finally {
@@ -2065,7 +2067,7 @@
       $('abortSearchButton').disabled = false;
       $('abortSearchButton').textContent = 'Abort search';
 
-      // All extended filters share the same Tetris Workout target-order pass.
+      // Each selected filter gets an isolated native search pass; Rust shares only safe reachability/queue caches.
       const localKinds = kinds.filter(kind => ['b2b','iQuad','combo'].includes(kind));
       if (localKinds.length) {
         try {
@@ -2081,7 +2083,7 @@
         }
       }
 
-      // Combo is now handled entirely by the shared Tetris Workout pass above.
+      // Combo is handled by its own isolated Tetris Workout search pass above.
       // The Rust Path search remains the first-stage PC target-layout generator.
 
       const finalStatus = state.evaluationStatus || {};
@@ -2151,8 +2153,8 @@
 
     function classifyPathGroup(text) {
       const value = String(text || '').toLowerCase();
-      if (/no\s+line\s+erasure|ライン消去なし|ライン消去無し/.test(value)) return { key:'no-clear', title:'No line clear' };
-      if (/with\s+line\s+erasure|line\s+erasure|ライン消去あり|ライン消去有り/.test(value)) return { key:'with-clear', title:'With line clear' };
+      if (/no\s+line\s+(?:erasure|clear)|ライン消去なし|ライン消去無し/.test(value)) return { key:'no-clear', title:'No line clear' };
+      if (/with\s+line\s+(?:erasure|clear)|line\s+erasure|ライン消去あり|ライン消去有り/.test(value)) return { key:'with-clear', title:'With line clear' };
       return null;
     }
 
@@ -2868,10 +2870,7 @@
       const inputs = getInputs();
       const patternInfo = makePattern();
       if (patternInfo.error) return null;
-      // When there is no active/queue/hold piece, order is unconstrained.
-      // History still matters: it reduces the pieces available in the current
-      // bag, so preserve that bag multiset for the alternate-order search.
-      // Only a completely unknown bag can skip the queue feasibility check.
+      // If no chronological information is known, every target order is eligible.
       if (!inputs.current && !inputs.queue.length && !inputs.hold && !inputs.history.length) return null;
       return {
         current:inputs.current,
@@ -2884,127 +2883,6 @@
         thirdBagCount:patternInfo.thirdBagCount || 0,
         nextBagKnown:inputs.sequence.slice(inputs.boundary)
       };
-    }
-
-    // Pure queue/hold feasibility check. Kept serializable so the same exact
-    // logic can prune placement-order search inside the Web Worker.
-    function queueOrderCanBuild(order, config) {
-      const PIECES = ['I','O','T','S','Z','L','J'];
-      const queue = config.queue.slice();
-      let queueBoundary = config.boundary;
-      let active = '*';
-      if (config.current) {
-        active = config.current;
-        queueBoundary = Math.max(0, config.boundary - 1);
-      } else if (queue.length && config.boundary > 0) {
-        active = queue.shift();
-        queueBoundary = Math.max(0, config.boundary - 1);
-      } else {
-        queueBoundary = 0;
-      }
-      queueBoundary = Math.min(queue.length, queueBoundary);
-      const nextBagKnown = config.nextBagKnown;
-      const nextBagPool = PIECES.filter(piece => !nextBagKnown.includes(piece));
-      const initial = {
-        active,
-        hold:config.hold || '',
-        qi:0,
-        pool:config.currentRemaining.slice(),
-        stage:'current',
-        nextLeft:config.unknownNextCount,
-        thirdLeft:config.thirdBagCount
-      };
-      const advance = (hold, qi, pool, stage, nextLeft, thirdLeft) => {
-        if (stage === 'current') {
-          if (qi < queueBoundary) return [{active:queue[qi],hold,qi:qi+1,pool,stage,nextLeft,thirdLeft}];
-          if (pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
-          if (qi < queue.length) return [{active:queue[qi],hold,qi:qi+1,pool:nextBagPool.slice(),stage:'next',nextLeft,thirdLeft}];
-          if (nextLeft > 0) return [{active:'*',hold,qi,pool:nextBagPool.slice(),stage:'next',nextLeft,thirdLeft}];
-          if (thirdLeft > 0) return [{active:'*',hold,qi,pool:PIECES.slice(),stage:'third',nextLeft,thirdLeft}];
-          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
-        }
-        if (stage === 'next') {
-          if (qi < queue.length) return [{active:queue[qi],hold,qi:qi+1,pool,stage,nextLeft,thirdLeft}];
-          if (nextLeft > 0 && pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
-          if (thirdLeft > 0) return [{active:'*',hold,qi,pool:PIECES.slice(),stage:'third',nextLeft,thirdLeft}];
-          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
-        }
-        if (stage === 'third') {
-          if (thirdLeft > 0 && pool.length) return [{active:'*',hold,qi,pool,stage,nextLeft,thirdLeft}];
-          return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
-        }
-        return [{active:'',hold,qi,pool:[],stage:'done',nextLeft,thirdLeft}];
-      };
-      const consumeUnknown = (stage, nextLeft, thirdLeft) => ({
-        nextLeft:stage === 'next' ? nextLeft - 1 : nextLeft,
-        thirdLeft:stage === 'third' ? thirdLeft - 1 : thirdLeft
-      });
-      let states = [initial];
-      for (const wanted of order) {
-        const next = new Map();
-        const add = st => {
-          const key = [st.active,st.hold,st.qi,st.pool.join(''),st.stage,st.nextLeft,st.thirdLeft].join('|');
-          next.set(key,st);
-        };
-        const placeActive = st => {
-          if (st.active === wanted) {
-            for (const n of advance(st.hold,st.qi,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
-          } else if (st.active === '*' && st.pool.includes(wanted)) {
-            const remaining = st.pool.filter(piece => piece !== wanted);
-            const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
-            for (const n of advance(st.hold,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
-          }
-        };
-        for (const st of states) {
-          placeActive(st);
-          if (!config.allowHold) continue;
-          if (st.hold === wanted) {
-            if (st.active === '*') {
-              for (const stored of st.pool) {
-                const remaining = st.pool.filter(piece => piece !== stored);
-                const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
-                for (const n of advance(stored,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
-              }
-            } else if (st.active && st.active !== '*') {
-              for (const n of advance(st.active,st.qi,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
-            }
-          }
-          if (!st.hold && st.qi < queue.length && queue[st.qi] === wanted &&
-              !(st.stage === 'current' && st.qi >= queueBoundary && st.pool.length)) {
-            if (st.active === '*') {
-              for (const stored of st.pool) {
-                const remaining = st.pool.filter(piece => piece !== stored);
-                const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
-                for (const n of advance(stored,st.qi+1,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
-              }
-            } else if (st.active && st.active !== '*') {
-              for (const n of advance(st.active,st.qi+1,st.pool,st.stage,st.nextLeft,st.thirdLeft)) add(n);
-            }
-          }
-          if (!st.hold && st.active === '*' && st.pool.includes(wanted) &&
-              (st.qi >= queue.length || (st.stage === 'current' && st.qi >= queueBoundary))) {
-            const afterWanted = st.pool.filter(piece => piece !== wanted);
-            const wantedLeft = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
-            for (const stored of afterWanted) {
-              const afterStored = afterWanted.filter(piece => piece !== stored);
-              const storedLeft = consumeUnknown(st.stage,wantedLeft.nextLeft,wantedLeft.thirdLeft);
-              for (const n of advance(stored,st.qi,afterStored,st.stage,storedLeft.nextLeft,storedLeft.thirdLeft)) add(n);
-            }
-          }
-          if (!st.hold && st.active && st.active !== '*' && st.qi >= queue.length &&
-              st.pool.includes(wanted) &&
-              ((st.stage === 'current' && st.qi >= queueBoundary) ||
-               (st.stage === 'next' && st.nextLeft > 0) ||
-               (st.stage === 'third' && st.thirdLeft > 0))) {
-            const remaining = st.pool.filter(piece => piece !== wanted);
-            const left = consumeUnknown(st.stage,st.nextLeft,st.thirdLeft);
-            for (const n of advance(st.active,st.qi,remaining,st.stage,left.nextLeft,left.thirdLeft)) add(n);
-          }
-        }
-        states = [...next.values()];
-        if (!states.length) return false;
-      }
-      return states.length > 0;
     }
 
     function resultPassesFilters(result, filters) {
@@ -3055,8 +2933,8 @@
         const searchError = state.evaluationStatus?.kindErrors?.[kind] || state.evaluationStatus?.error || '';
         if (state.evaluationKinds.includes(kind) && ['queued','running'].includes(status)) {
           const stage = state.evaluationStatus?.currentKind || '';
-          $('resultSubheading').textContent = `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} target layouts checked · ${orders.toLocaleString()} reachability states recorded.`;
-          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Searching reachable placement orders…<div class="small muted" style="margin-top:7px">Checking reachable placement orders. Queue and hold compatibility is handled by the filter above.</div></div>`;
+          $('resultSubheading').textContent = `${kindLabel(kind)} search is running. ${processed.toLocaleString()} / ${total.toLocaleString()} target layouts checked · ${orders.toLocaleString()} search states across selected filters.`;
+          $('solutionGrid').innerHTML = `<div class="filter-empty"><span class="spinner" style="border-color:rgba(145,190,210,.25);border-top-color:#8edfd3;margin-right:8px;vertical-align:-2px"></span>Searching reachable placement orders…<div class="small muted" style="margin-top:7px">Exploring target-piece orders; complete Perfect Clear orders are checked against known queue/hold constraints.</div></div>`;
         } else if (status === 'error' || searchError) {
           $('resultSubheading').textContent = `Search error${searchError ? `: ${searchError}` : ''}`;
           $('solutionGrid').innerHTML = '<div class="filter-empty">Tetris Workout could not complete this second-layer search. Check the Solver console for details.</div>';
@@ -3096,7 +2974,7 @@
         $('resultMetrics').innerHTML = `
           <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Reachable placement orders</div></div>
           <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Candidate layouts checked</div></div>
-          <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Reachability search states</div></div>
+          <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Search states (all selected filters)</div></div>
           <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Second-layer time</div></div>`;
       } else {
         $('resultMetrics').innerHTML = `
@@ -3118,7 +2996,7 @@
           ? `Search failed${searchError ? `: ${searchError}` : ''}`
           : data.results.length === 0 && !running && !partial && kindStatus === 'complete'
             ? 'Search complete · no reachable placement order matched the fully explored target layouts.'
-            : `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'placement order' : 'placement orders'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} reachability states` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
+            : `${data.results.length.toLocaleString()} verified reachable ${data.results.length === 1 ? 'placement order' : 'placement orders'}${running ? ` · checking ${processed.toLocaleString()} / ${total.toLocaleString()} candidates · ${orders.toLocaleString()} search states across selected filters` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} candidates checked`}${partial ? ' · partial search; unresolved candidates remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
       } else {
         $('resultSubheading').textContent = `${data.results.length.toLocaleString()} parsed results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
@@ -3198,7 +3076,7 @@
           const probability = document.createElement('div');
           probability.className = 'solution-probability';
           probability.textContent = r.engine === 'tetris-workout' ? (Number(r.probability) >= 0 ? `${Number(r.probability).toFixed(2)}% PC` : 'Verified') : (r.percent || '—');
-          probability.title = r.engine === 'tetris-workout' ? 'PC probability from the Rust Path search for this target layout. This is not the conditional probability of the B2B / Quad End / Combo placement order, because the target-order search does not yet simulate queue and hold.' : 'Share of all checked queues covered by this solution (cov%)';
+          probability.title = r.engine === 'tetris-workout' ? 'PC probability from the Rust Path search for this target layout. Queue/hold compatibility is checked for the complete order when chronological input is available; this is not a conditional probability calculation.' : 'Share of all checked queues covered by this solution (cov%)';
           const coverageTrack = document.createElement('div');
           coverageTrack.className = 'coverage-track';
           const coverageFill = document.createElement('div');

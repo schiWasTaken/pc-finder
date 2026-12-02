@@ -2,7 +2,7 @@
 
 PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend remains a single HTML application; a small local Rust server serves it and performs the first-stage Path and Probability searches as well as the second-stage Tetris Workout B2B, Combo, and Quad End search. The extended search uses native Rust SRS+ reachability and Rayon to search independent target layouts in parallel.
 
-> **Rust backend prototype:** this is an experimental replacement, not yet a verified release. The Java/Solution Finder runtime has been removed from this package, but the Rust solver is not yet a complete or numerically verified replacement. Run the Rust tests and compare the reference corpus before relying on its results. See [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md).
+> **Current implementation:** both search layers run locally in the Rust backend. The second-layer Tetris Workout engine uses native SRS+ reachability and parallel layout search. Historical parity investigations and regression details are documented in [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md).
 
 ## Features
 
@@ -10,10 +10,9 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 - Search reachable perfect-clear placement sequences from a field and piece pattern.
 - Calculate a queue-pattern PC success percentage and prefix tree.
 - Model current piece, initial hold, ordinary hold use, known queue pieces, and 7-bag-generated patterns.
-- Inspect Path results as Fumen, grouped by whether a line clear occurs during the construction sequence.
+- Inspect Path results as Fumen, grouped by whether any placement before the final Perfect Clear clears a line: **No line clear** means all earlier placements are line-clear-free; the final placement performs the Perfect Clear.
 - Run B2B, Combo, and Quad End target-layout checks with the native Rust Tetris Workout-compatible search engine.
-- Apply known piece, hold, queue, and bag constraints automatically during extended placement-order search whenever those inputs are available; no separate queue-exclusion toggle is needed.
-- Skip chronological queue checking when no current, queue, or hold piece is known; used-piece history still constrains the available bag.
+- The second-layer B2B, Combo, and Quad End checks explore alternate placement orders for each Unique Path target. They preserve the Perfect Clear endpoint; when chronological input is known, each completed order is checked against current-piece, queue, bag and hold constraints. The second layer reports qualifying placement orders, not probabilities.
 - Save and restore board profiles.
 
 ## Requirements
@@ -48,6 +47,8 @@ End users do **not** need Rust or Cargo. For a minimal Windows handoff, provide 
 5. Keep the terminal window open while using PC Finder. Stop the server with Ctrl+C.
 
 The first Cargo build downloads registry dependencies and fetches Bitris directly from its GitHub repository (`https://github.com/knewjade/bitris`, `main` branch). Bitris is not published to crates.io, so it must be declared as a Git dependency. If the browser does not open automatically, visit the local address manually. An internet connection is required for the first build.
+
+Search inputs and outputs are stored together per run under the operating system temporary directory: `%TEMP%\PCFinder\runs\<run-id>` on Windows. Each run folder contains `field.txt`, `pattern.txt`, and generated HTML/log results. Persistent board profiles remain in the normal application-data location; the solver no longer writes run inputs or results there.
 
 ## Build and test
 
@@ -101,7 +102,7 @@ This is a documented subset, not a claim of full Solution Finder pattern-languag
 
 Path no longer uses queue sequences as its outer search loop. It first enumerates geometric exact covers of the empty cells in the selected 10×clear-line region, pruning against all allowed piece-count vectors at once. Each completed target layout then enters a separate build-up pass: candidate operations are translated through cleared rows, checked against Bitris' reachable placements, and explored in different chronological orders. Pattern matching reproduces Solution Finder's `ValidPiecesPool` forward hold expansion and `ReverseOrderLookUp` mapping before the layout's queue coverage is counted. These independent pattern expansions are parallelized with Rayon; Path does not run a full reachability search for every queue permutation.
 
-Both **Unique** and **Minimal** HTML result layers are generated. Minimal keeps layouts whose supported queue-sequence sets are not covered by another layout's set. This follows the purpose of Solution Finder's `Selector`, but the current packer is an independent exact-cover implementation—not a literal port of the upstream `SeparableMinos` / `ColumnField` / `PerfectPackSearcher` internals. It currently requires the entire field to fit inside the selected 1–10 row region. Exact parity with Solution Finder has not yet been demonstrated.
+Both **Unique** and **Minimal** HTML result layers are generated. **No line clear** means every placement before the final placement clears zero lines; the final placement completes the Perfect Clear. If any earlier placement clears one or more lines, the result belongs to **With line clear**. Minimal keeps layouts whose supported queue-sequence sets are not covered by another layout's set. This follows the purpose of Solution Finder's `Selector`, but the current packer is an independent exact-cover implementation—not a literal port of the upstream `SeparableMinos` / `ColumnField` / `PerfectPackSearcher` internals. It currently requires the entire field to fit inside the selected 1–10 row region. Exact parity with Solution Finder has not yet been demonstrated.
 
 ### Probability
 
@@ -111,7 +112,7 @@ The Rust Probability implementation tests each distinct generated queue prefix w
 
 The Path and Probability backend uses Bitris with its SRS movement rules. Bitris does not provide the 180-degree rotation rules needed by Tetris Workout, so the extended-search module implements its own SRS+ 90°/180° movement generator, including the Tetris Workout kick tables and spin classification. The native extended search uses 10×40 boards, BFS reachability from spawn, T-spin 3-corner classification (including fin-kick handling), and immobility-based All-Spin classification for other pieces. It also reconstructs the movement path for each target placement.
 
-The extended search runs separate target layouts with Rayon. Reachability results are shared by occupancy-board/piece-type key, and queue/hold prefix feasibility is shared across layouts when chronological input constraints are known. The first-stage Path/Probability movement engine remains separate and still uses Bitris.
+The extended search runs separate target layouts and separate selected filter passes (B2B, Quad End, Combo) with Rayon. Each filter has isolated DFS history, deduplication, branch ordering, and node budget, so enabling one filter cannot prune or reorder another. The passes share only thread-safe reachability and queue-feasibility caches. Reachability results are keyed by occupancy-board/piece type. The search explores alternate target placement orders without prematurely pruning partial permutations. Complete Perfect Clear orders are checked against known draw-order and hold feasibility; these results are placement-order checks, not queue/hold probabilities. The first-stage Path/Probability movement engine remains separate and uses Bitris.
 
 ### Safety limits
 
@@ -164,6 +165,11 @@ The upstream Tetris Workout JavaScript modules are not bundled or downloaded by 
 
 ### B2B and extended-search behavior
 
-The extended B2B filter follows the TETR.IO All-Spin criterion used by PC Finder: a difficult clear is a quad or a spin clear (including non-T All-Spins). A Perfect Clear by itself does not make an ordinary single, double, or triple a difficult clear. Every line clear in a preserved sequence must qualify; ordinary clears are rejected even before the first difficult clear, matching Java continuous-cover semantics.
+The extended B2B filter follows the TETR.IO All-Spin criterion used by PC Finder: a difficult clear is a quad or a spin clear (including non-T All-Spins). A Perfect Clear by itself does not make an ordinary single, double, or triple a difficult clear. Every line clear in a preserved sequence must qualify; ordinary clears are rejected even before the first difficult clear. B2B must maintain an uninterrupted chain of difficult clears and finish on the Unique target layout’s Perfect Clear board. The completed placement order is also checked against known queue/hold constraints.
 
-The Java `B2BContinuousCover` reference is narrower: its bytecode explicitly accepts T-piece clears validated by `SpinChecker`, and I-piece quads; other piece types do not qualify. PC Finder intentionally extends the same continuous-clear rule to TETR.IO All-Spin, allowing any piece whose placement is classified as a spin.
+The Java `B2BContinuousCover` reference is narrower: its bytecode explicitly accepts T-piece clears validated by `SpinChecker`, and I-piece quads; other piece types do not qualify. PC Finder intentionally extends the same continuous-clear rule to TETR.IO All-Spin, allowing any piece whose placement is classified as a spin. B2B requires every line clear in the chain to be difficult (a quad or spin clear), at least one such clear, and a final Perfect Clear endpoint. The completed piece order must also be compatible with known queue/hold information.
+
+
+### Tetris Workout order validation (v12)
+
+The native second layer explores alternate geometric placement permutations for each Unique Path target layout. It does not prune partial permutations based on queue feasibility. Once a complete order reaches the Perfect Clear endpoint, the order is checked against known current-piece, queue, bag and hold constraints. This preserves full permutation coverage while retaining queue/hold correctness. B2B, Quad End and Combo all remain Perfect-Clear-ending checks because they are evaluated from Unique Path targets. Each selected filter runs as an independent search pass, so Combo's bounded history cache and mode-specific branch ordering cannot affect B2B or Quad End results.

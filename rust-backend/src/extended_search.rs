@@ -23,8 +23,8 @@ const STATE_COUNT: usize = X_SIZE * Y_SIZE * 4;
 const MAX_REACHABILITY_ENTRIES: usize = 32_768;
 const MAX_QUEUE_CACHE_ENTRIES: usize = 16_384;
 const COMBO_LIMIT: usize = 8;
-
 const BAG_ORDER: [char; 7] = ['I', 'O', 'T', 'S', 'Z', 'L', 'J'];
+
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +136,24 @@ pub struct SearchStats {
     pub placement_index_builds: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SearchMode {
+    B2b,
+    Quad,
+    Combo,
+}
+
+impl SearchMode {
+    #[inline]
+    fn flags(self) -> (bool, bool, bool) {
+        match self {
+            Self::B2b => (true, false, false),
+            Self::Quad => (false, true, false),
+            Self::Combo => (false, false, true),
+        }
+    }
+}
+
 pub fn run_search<F, N>(
     request: SearchRequest,
     cancelled: &AtomicBool,
@@ -151,9 +169,23 @@ where
     let deadline = started + Duration::from_millis(budget_ms);
     let total = request.layouts.len();
     let kinds = request.kinds.iter().map(|s| s.as_str()).collect::<HashSet<_>>();
-    let want_b2b = kinds.contains("b2b");
-    let want_quad = kinds.contains("iQuad");
-    let want_combo = kinds.contains("combo");
+    // Run each requested filter as an independent search pass. The searches
+    // may share immutable reachability results, but never share DFS history,
+    // deduplication limits, branch ordering, or completion state. In
+    // particular, Combo's bounded prefix-history cache must not prune a valid
+    // B2B or Quad End order when several filters are enabled together.
+    let selected_modes = [
+        SearchMode::B2b,
+        SearchMode::Quad,
+        SearchMode::Combo,
+    ]
+    .into_iter()
+    .filter(|mode| match mode {
+        SearchMode::B2b => kinds.contains("b2b"),
+        SearchMode::Quad => kinds.contains("iQuad"),
+        SearchMode::Combo => kinds.contains("combo"),
+    })
+    .collect::<Vec<_>>();
     let node_limit = request.node_limit.clamp(100, 100_000);
 
     let shared = Arc::new(SharedCaches::default());
@@ -171,21 +203,46 @@ where
             timed_out.store(true, Ordering::Relaxed);
             return;
         }
-        let mut completion = solve_layout(
-            layout,
-            want_b2b,
-            want_quad,
-            want_combo,
-            node_limit,
-            deadline,
-            cancelled,
-            request.queue_check_config.as_ref(),
-            &shared,
-            |delta| {
-                nodes.fetch_add(delta, Ordering::Relaxed);
-                on_nodes(delta);
-            },
-        );
+        // Each selected filter gets the same per-filter node/deadline budget
+        // it would receive when run alone. Rayon can execute these independent
+        // passes concurrently; the shared SRS+ cache keeps reachability work
+        // reusable without coupling their path-history state.
+        let mode_completions = selected_modes
+            .par_iter()
+            .map(|mode| {
+                let (want_b2b, want_quad, want_combo) = mode.flags();
+                solve_layout(
+                    layout,
+                    want_b2b,
+                    want_quad,
+                    want_combo,
+                    node_limit,
+                    deadline,
+                    cancelled,
+                    request.queue_check_config.as_ref(),
+                    &shared,
+                    |delta| {
+                        nodes.fetch_add(delta, Ordering::Relaxed);
+                        on_nodes(delta);
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut completion = LayoutCompletion {
+            index,
+            nodes: 0,
+            incomplete: false,
+            timed_out: false,
+            cancelled: false,
+            results: Vec::new(),
+        };
+        for mode_completion in mode_completions {
+            completion.nodes += mode_completion.nodes;
+            completion.incomplete |= mode_completion.incomplete;
+            completion.timed_out |= mode_completion.timed_out;
+            completion.cancelled |= mode_completion.cancelled;
+            completion.results.extend(mode_completion.results);
+        }
         completion.index = index;
         if completion.incomplete && !completion.cancelled {
             incomplete.fetch_add(1, Ordering::Relaxed);
@@ -532,7 +589,7 @@ fn search_reachability(board: &Board, piece: u8) -> Reachability {
     let mut visited = vec![false; STATE_COUNT];
     let mut queue = VecDeque::new();
 
-    let mut start_x = 3;
+    let start_x = 3;
     let mut start_y = 18;
     if !board.fits(piece, 0, start_x, start_y) {
         start_y -= 1;
@@ -612,6 +669,23 @@ fn get_reachability(board: &Board, piece: u8, shared: &SharedCaches) -> Arc<Reac
 
 fn difficult_clear(lines: usize, spin: Spin) -> bool { lines > 0 && (lines == 4 || spin.is_spin()) }
 
+// A candidate Quad End must finish its Unique target layout with an I-piece
+// clearing four lines. The caller also requires the resulting board to be empty.
+fn is_quad_end_step(piece_type: u8, lines: usize) -> bool {
+    piece_type == 1 && lines == 4
+}
+
+#[inline]
+fn is_b2b_pc_terminal(board_is_empty: bool, b2b_valid: bool, has_difficult: bool) -> bool {
+    board_is_empty && b2b_valid && has_difficult
+}
+
+#[inline]
+fn is_quad_pc_terminal(board_is_empty: bool, piece_type: u8, lines: usize) -> bool {
+    board_is_empty && is_quad_end_step(piece_type, lines)
+}
+
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct StateKey {
     rows: [u16; HEIGHT],
@@ -656,7 +730,6 @@ struct FoundSolutions {
 }
 
 struct LayoutSolver<'a, N: Fn(usize)> {
-    layout: &'a LayoutInput,
     pieces: Vec<(u8, [[i32; 2]; 4])>,
     want_b2b: bool,
     want_quad: bool,
@@ -702,7 +775,6 @@ fn solve_layout<N: Fn(usize)>(
     }
 
     let mut solver = LayoutSolver {
-        layout,
         pieces,
         want_b2b,
         want_quad,
@@ -764,8 +836,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         if let Ok(cache) = self.shared.queue_orders.lock() {
             if let Some(value) = cache.get(order).copied() { return value; }
         }
-        let config = self.queue_config.unwrap();
-        let value = queue_order_can_build(order, config);
+        let value = queue_order_can_build(order, self.queue_config.unwrap());
         if let Ok(mut cache) = self.shared.queue_orders.lock() {
             if cache.len() >= MAX_QUEUE_CACHE_ENTRIES && !cache.contains_key(order) {
                 if let Some(key) = cache.keys().next().cloned() { cache.remove(&key); }
@@ -793,7 +864,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
 
         let last_step = steps.last();
         let quad_terminal = if self.want_quad && remaining_mask == 0 {
-            Some(last_step.map(|s| s.piece_type == 1 && s.lines == 4 && s.all_clear).unwrap_or(false))
+            Some(last_step.map(|s| is_quad_end_step(s.piece_type, s.lines)).unwrap_or(false))
         } else { None };
         let state_key = StateKey {
             rows: current_board.rows,
@@ -806,8 +877,6 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
             quad_terminal,
             queue_order: if self.queue_config.is_some() { queue_order.clone() } else { String::new() },
         };
-
-        if !self.queue_order_can_build(&queue_order) { return false; }
 
         let keep_combo_history = self.want_combo && self.found.combo.len() < COMBO_LIMIT && !(combo_started && !combo_valid);
         if keep_combo_history {
@@ -834,15 +903,31 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         if !b2b_still_possible && !quad_still_possible && !combo_still_possible { return false; }
 
         if remaining_mask == 0 {
-            if !current_board.is_empty() { return false; }
-            if self.want_b2b && self.found.b2b.is_none() && b2b_still_valid && has_difficult {
-                self.found.b2b = Some(materialize_steps(steps));
-            }
+            // Every second-layer filter starts from a Unique Path result and
+            // must preserve that result's Perfect Clear endpoint. Do not accept
+            // B2B / Quad orders that merely place the same pieces but leave cells.
+            if !current_board.is_empty() { return self.is_done(); }
+
+            // Check the complete order against queue/hold/bag information only
+            // at the terminal PC. We deliberately do not prune prefixes: all
+            // geometric placement permutations are explored first.
+            if !self.queue_order_can_build(&queue_order) { return self.is_done(); }
+
+            // Quad End: the final target placement must be an I-piece quad,
+            // and the completed order must still be a Perfect Clear.
             if self.want_quad && self.found.quad.is_none() {
                 if let Some(last) = steps.last() {
-                    if last.piece_type == 1 && last.lines == 4 { self.found.quad = Some(materialize_steps(steps)); }
+                    if is_quad_pc_terminal(current_board.is_empty(), last.piece_type, last.lines) {
+                        self.found.quad = Some(materialize_steps(steps));
+                    }
                 }
             }
+            // B2B: retain the continuous difficult-clear requirement and the PC endpoint.
+            if self.want_b2b && self.found.b2b.is_none()
+                && is_b2b_pc_terminal(current_board.is_empty(), b2b_still_valid, has_difficult) {
+                self.found.b2b = Some(materialize_steps(steps));
+            }
+            // Combo: continuous line clears ending in the same PC.
             if self.want_combo && combo_started && combo_valid {
                 if !self.combo_seen.contains(&combo_order_code) && self.found.combo.len() < COMBO_LIMIT {
                     self.combo_seen.insert(combo_order_code);
@@ -898,7 +983,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 let next_b2b_valid = b2b_still_valid && (lines == 0 || is_difficult);
                 let next_origins = update_origins(&origins, &full_rows);
                 let bottom_y = mapped.iter().map(|(_,y)| *y).max().unwrap_or(0);
-                let quad_finish = self.want_quad && remaining_mask == bit && target_type == 1 && lines == 4 && all_clear;
+                let quad_finish = self.want_quad && remaining_mask == bit && is_quad_end_step(target_type, lines);
                 let ordinary_combo_clear = if self.want_combo && lines > 0 && !is_difficult { 1000 } else { 0 };
                 let difficulty_score = if self.want_combo && !self.want_b2b {
                     if is_difficult { 1 } else { 0 }
@@ -936,11 +1021,8 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         for option in options {
             steps.push(option.step);
             let next_combo_order_code = combo_order_code * 11 + option.index as u64;
-            let next_queue_order = if self.queue_config.is_some() {
-                let mut order = queue_order.clone();
-                order.push(piece_char(self.pieces[option.index].0));
-                order
-            } else { String::new() };
+            let mut next_queue_order = queue_order.clone();
+            next_queue_order.push(piece_char(self.pieces[option.index].0));
             let stop = self.visit(
                 option.board,
                 option.origins,
@@ -1002,6 +1084,7 @@ fn materialize_steps(steps: &[Step]) -> Vec<WorkoutFrame> {
         }
     }).collect()
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 enum QueueStage { Current, Next, Third, Done }
@@ -1180,9 +1263,30 @@ fn advance_queue(
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_extended_filters_are_isolated_search_modes() {
+        let kinds = ["b2b", "iQuad", "combo"].into_iter().collect::<HashSet<_>>();
+        let modes = [SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
+            .into_iter()
+            .filter(|mode| match mode {
+                SearchMode::B2b => kinds.contains("b2b"),
+                SearchMode::Quad => kinds.contains("iQuad"),
+                SearchMode::Combo => kinds.contains("combo"),
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(modes, vec![SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]);
+        for mode in modes {
+            let flags = mode.flags();
+            assert_eq!(flags.into_iter().filter(|enabled| *enabled).count(), 1);
+        }
+        assert_eq!(SearchMode::Quad.flags(), (false, true, false));
+    }
 
     #[test]
     fn rotations_keep_o_in_place_and_rotate_i() {
@@ -1233,13 +1337,48 @@ mod tests {
     }
 
     #[test]
-    fn queue_unknown_bag_can_build_any_single_piece() {
+    fn b2b_requires_a_valid_chain_and_the_unique_perfect_clear_endpoint() {
+        assert!(is_b2b_pc_terminal(true, true, true));
+        assert!(!is_b2b_pc_terminal(false, true, true));
+        assert!(!is_b2b_pc_terminal(true, false, true));
+        assert!(!is_b2b_pc_terminal(true, true, false));
+    }
+
+    #[test]
+    fn quad_end_requires_final_i_quad_and_the_unique_perfect_clear_endpoint() {
+        assert!(is_quad_pc_terminal(true, 1, 4));
+        assert!(!is_quad_pc_terminal(false, 1, 4));
+        assert!(!is_quad_pc_terminal(true, 1, 3));
+        assert!(!is_quad_pc_terminal(true, 2, 4));
+    }
+
+    #[test]
+    fn t_used_current_bag_can_build_alternate_orders_with_hold() {
+        // T has already been consumed; the remaining current bag is I/O/S/Z/L/J.
+        let config = QueueCheckConfig {
+            current: None,
+            queue: Vec::new(),
+            boundary: 0,
+            hold: None,
+            allow_hold: true,
+            current_remaining: ['I', 'O', 'S', 'Z', 'L', 'J'].iter().map(|c| c.to_string()).collect(),
+            unknown_next_count: 4,
+            third_bag_count: 0,
+            next_bag_known: Vec::new(),
+        };
+        assert!(queue_order_can_build("OSJLI", &config));
+        assert!(queue_order_can_build("LOJSI", &config));
+    }
+
+    #[test]
+    fn completely_unknown_queue_does_not_constrain_piece_order() {
         let config = QueueCheckConfig {
             current: None, queue: Vec::new(), boundary: 0, hold: None, allow_hold: true,
-            current_remaining: BAG_ORDER.to_vec().iter().map(|c| c.to_string()).collect(),
+            current_remaining: BAG_ORDER.iter().map(|c| c.to_string()).collect(),
             unknown_next_count: 0, third_bag_count: 0, next_bag_known: Vec::new(),
         };
         assert!(queue_order_can_build("T", &config));
         assert!(queue_order_can_build("IOT", &config));
     }
+
 }
