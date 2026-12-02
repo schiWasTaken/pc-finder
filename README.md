@@ -12,7 +12,7 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 - Model current piece, initial hold, ordinary hold use, known queue pieces, and 7-bag-generated patterns.
 - Inspect Path results as Fumen, grouped by whether a line clear occurs during the construction sequence.
 - Run B2B, Combo, and Quad End target-layout checks with the existing Tetris Workout worker.
-- Filter extended-search results against known piece availability; when a known queue exists, compatibility is checked during placement-order search so alternate valid orders are not hidden.
+- Apply known piece, hold, queue, and bag constraints automatically during extended placement-order search whenever those inputs are available; no separate queue-exclusion toggle is needed.
 - Skip chronological queue checking when no current, queue, or hold piece is known; used-piece history still constrains the available bag.
 - Save and restore board profiles.
 
@@ -28,7 +28,7 @@ Java and PowerShell are not required. The backend is written in Rust and binds o
 
 ### Running a packaged release
 
-End users do **not** need Rust or Cargo. A release archive should contain the platform-specific compiled backend executable alongside `index.html` and the `start` script. Build one archive per operating system and CPU target; a Windows executable cannot be used on Linux or macOS.
+End users do **not** need Rust or Cargo. For a minimal Windows handoff, provide the compiled `pc-finder-backend.exe` and `index.html` together; the friend can run the executable directly. The v5 `start.bat` remains a developer launcher: it builds with Cargo when Cargo is installed, otherwise it looks for `pc-finder-backend.exe` beside the script. Build one executable per operating system and CPU target; a Windows executable cannot be used on Linux or macOS.
 
 ## Quick start (development)
 
@@ -140,7 +140,7 @@ Tetris Workout modules and the browser-side `tetris-fumen` module are still load
 
 Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified. [PERFORMANCE-NOTES.md](PERFORMANCE-NOTES.md) records the hot-path optimizations and current regression targets.
 
-Performance work now targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The next major compatibility task remains differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
+Performance work targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The extended-search worker now avoids per-node async recursion, shares queue-prefix checks across layouts, uses occupancy-only memo/cache keys, and reuses per-state scratch buffers; see [EXTENDED-SEARCH-OPTIMIZATION.md](EXTENDED-SEARCH-OPTIMIZATION.md). The next major compatibility task remains differential testing of the Bitris queue checker against Solution Finder's `Candidate` / `SimpleSearcherCore`. Path also needs differential testing against the Java geometry packer, especially for edge cases involving field height, line-clear dependencies, and unusual piece placements.
 
 ## Troubleshooting
 
