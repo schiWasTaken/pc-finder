@@ -2,8 +2,6 @@
 
 PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend remains a single HTML application; a small local Rust server serves it and performs the first-stage Path and Probability searches as well as the second-stage Tetris Workout B2B, Combo, and Quad End search. The extended search uses native Rust SRS+ reachability and Rayon to search independent target layouts in parallel.
 
-> **Current implementation:** both search layers run locally in the Rust backend. The second-layer Tetris Workout engine uses native SRS+ reachability and parallel layout search. Historical parity investigations and regression details are documented in [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md).
-
 ## Features
 
 - Edit or paste Tetris Fumen boards.
@@ -142,12 +140,6 @@ The backend retains the frontend's API routes: `/api/config`, `/api/profiles`, `
 
 Only the browser-side `tetris-fumen` module remains loaded from an upstream runtime host. The extended Tetris Workout search itself runs locally in Rust; it no longer fetches upstream JavaScript modules or starts a browser Worker. The Rust `fumen` crate is used by the backend for parsing and Path Fumen export.
 
-## Development notes
-
-Read [RUST-MIGRATION-NOTES.md](RUST-MIGRATION-NOTES.md) for the Java-source behavior studied, reference outputs, and compatibility gaps. [RUST-IMPLEMENTATION-STATUS.md](RUST-IMPLEMENTATION-STATUS.md) lists what this pass implements and what remains unverified. [PERFORMANCE-NOTES.md](PERFORMANCE-NOTES.md) records the hot-path optimizations and current regression targets.
-
-Performance work targets the default `*p7, *p3` workload: direct integer hold-order enumeration into a compact reversed-base-7 bitset, single-flight shared Path/Probability pool caching, and shared Tetris Workout reachability across target layouts. The second layer has now moved from a single browser Worker into native Rust and uses Rayon to process independent layouts concurrently; see [EXTENDED-SEARCH-OPTIMIZATION.md](EXTENDED-SEARCH-OPTIMIZATION.md). The native Tetris Workout port needs differential testing against the previous JavaScript worker on the 250-layout regression set, including result counts, spin classification, reconstructed movement paths, and queue/hold-constrained orders. Path and Probability still need their own Java-reference differential testing.
-
 ## Troubleshooting
 
 - **The browser cannot connect:** make sure the backend process is still running and visit `http://127.0.0.1:8765/`.
@@ -163,28 +155,3 @@ Performance work targets the default `*p7, *p3` workload: direct integer hold-or
 The root [MIT License](LICENSE) applies to original PC Finder code only. Rust and frontend dependencies retain their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the `licenses/` directory.
 
 The upstream Tetris Workout JavaScript modules are not bundled or downloaded by this version. `extended_search.rs` is a native implementation of the movement, spin, reachability, and target-order behavior used for compatibility; it does not redistribute the upstream JavaScript source. The upstream repository's license status should be checked separately before redistributing any of its original assets or code.
-
-
-### B2B and extended-search behavior
-
-The extended B2B filter follows the TETR.IO All-Spin criterion used by PC Finder: a difficult clear is a quad or a spin clear (including non-T All-Spins). A Perfect Clear by itself does not make an ordinary single, double, or triple a difficult clear. Every line clear in a preserved sequence must qualify; ordinary clears are rejected even before the first difficult clear. B2B must maintain an uninterrupted chain of difficult clears and finish on the Unique target layout’s Perfect Clear board. The completed placement order is also checked against known queue/hold constraints.
-
-The Java `B2BContinuousCover` reference is narrower: its bytecode explicitly accepts T-piece clears validated by `SpinChecker`, and I-piece quads; other piece types do not qualify. PC Finder intentionally extends the same continuous-clear rule to TETR.IO All-Spin, allowing any piece whose placement is classified as a spin. B2B requires every line clear in the chain to be difficult (a quad or spin clear), at least one such clear, and a final Perfect Clear endpoint. The completed piece order must also be compatible with known queue/hold information.
-
-
-### Tetris Workout order validation (v12)
-
-The native second layer explores alternate geometric placement permutations for each Unique Path target layout. It does not prune partial permutations based on queue feasibility. Once a complete order reaches the Perfect Clear endpoint, the order is checked against known current-piece, queue, bag and hold constraints. This preserves full permutation coverage while retaining queue/hold correctness. B2B, Quad End and Combo all remain Perfect-Clear-ending checks because they are evaluated from Unique Path targets. Each selected filter runs as an independent search pass, so Combo's bounded history cache and mode-specific branch ordering cannot affect B2B or Quad End results.
-
-
-### Incremental second-layer results and Path classification (v14)
-
-The hidden Path-classification pass is always enabled. It checks the union of distinct target geometries from the Minimal and Unique Path result sets. If a geometry appears in Unique, it also receives any selected visible B2B / Quad End / Combo pass; geometries that appear only in Minimal receive the hidden grouping pass only. Display filters such as no-duplicate-piece filtering do not remove layouts from the classification input. The classification is matched back to both Path tabs by Fumen code and by an order-independent static-placement signature.
-
-A target is classified as **No line clear** when at least one queue-compatible placement permutation reaches the target Perfect Clear with zero line clears on every placement before the final PC placement. If the search is interrupted or reaches its node/time limit before proving a negative result, that layout remains unclassified rather than being assigned a false negative.
-
-The native backend publishes each completed filter pass as soon as that pass finishes, instead of waiting for every filter for the same layout. The frontend polls result batches and renders newly-added cards while search continues. Preview animations preserve their current frame and play/pause state across those incremental renders; the shared animation timer is not reset by a result refresh.
-
-### v17 queue and variant behavior
-
-The native extended-search queue validator models empty-hold swaps even when the unknown active piece is the last remaining piece of a bag and the replacement draw comes from the next bag. Extended-search result cards are grouped by target layout; click a card to inspect its retained distinct placement-order variants.
