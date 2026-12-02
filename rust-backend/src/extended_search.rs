@@ -58,10 +58,14 @@ pub struct LayoutInput {
     pub placements: Vec<TargetPlacement>,
     #[serde(default)]
     pub signature: String,
-    /// Minimal-only layouts participate in hidden queue-permutation grouping,
-    /// but visible B2B / Quad End / Combo searches continue to use Unique.
+    /// Minimal-only layouts participate in on-demand queue-permutation
+    /// classification, but visible B2B / Quad End / Combo searches use Unique.
     #[serde(default)]
     pub path_classification_only: bool,
+    /// Skip the expensive queue-compatible PathClass pass until the user opens
+    /// this layout's variants. Visible B2B / Quad End / Combo passes still run.
+    #[serde(default)]
+    pub defer_path_classification: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -172,8 +176,15 @@ impl SearchMode {
 }
 
 
-fn search_modes_for_layout(path_classification_only: bool, kinds: &HashSet<&str>) -> Vec<SearchMode> {
-    let mut modes = vec![SearchMode::PathClass];
+fn search_modes_for_layout(
+    path_classification_only: bool,
+    defer_path_classification: bool,
+    kinds: &HashSet<&str>,
+) -> Vec<SearchMode> {
+    let mut modes = Vec::with_capacity(4);
+    if !defer_path_classification {
+        modes.push(SearchMode::PathClass);
+    }
     if !path_classification_only {
         modes.extend([SearchMode::B2b, SearchMode::Quad, SearchMode::Combo].into_iter().filter(|mode| {
             match mode {
@@ -207,10 +218,8 @@ where
     // deduplication limits, branch ordering, or completion state. In
     // particular, Combo's bounded prefix-history cache must not prune a valid
     // B2B or Quad End order when several filters are enabled together.
-    // Path classification is a hidden second-layer pass that always runs.
-    // It checks every queue-compatible target-piece order for each Unique
-    // layout and determines whether any order can avoid line clears before
-    // the final Perfect Clear placement.
+    // Queue-compatible Path classification is deferred to an on-demand
+    // one-layout request. The selected visible filters still run immediately.
     let node_limit = request.node_limit.clamp(100, 100_000);
 
     let shared = Arc::new(SharedCaches::default());
@@ -237,7 +246,7 @@ where
         let layout_timed_out = AtomicBool::new(false);
         let layout_cancelled = AtomicBool::new(false);
 
-        let layout_modes = search_modes_for_layout(layout.path_classification_only, &kinds);
+        let layout_modes = search_modes_for_layout(layout.path_classification_only, layout.defer_path_classification, &kinds);
         layout_modes.par_iter().for_each(|mode| {
             let (want_b2b, want_quad, want_combo, want_path_classification) = mode.flags();
             let mode_completion = solve_layout(
@@ -1446,10 +1455,15 @@ mod tests {
         }
         assert_eq!(SearchMode::Quad.flags(), (false, true, false, false));
         assert_eq!(SearchMode::PathClass.flags(), (false, false, false, true));
-        assert_eq!(search_modes_for_layout(true, &kinds), vec![SearchMode::PathClass]);
+        assert_eq!(search_modes_for_layout(true, false, &kinds), vec![SearchMode::PathClass]);
         assert_eq!(
-            search_modes_for_layout(false, &kinds),
+            search_modes_for_layout(false, false, &kinds),
             vec![SearchMode::PathClass, SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
+        );
+        assert_eq!(search_modes_for_layout(true, true, &kinds), Vec::<SearchMode>::new());
+        assert_eq!(
+            search_modes_for_layout(false, true, &kinds),
+            vec![SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
         );
     }
 
@@ -1491,6 +1505,42 @@ mod tests {
         }
         assert!(board.fits(4, 0, 4, 38));
         assert_eq!(detect_spin(&board, 4, 0, 4, 38, false), Spin::Mini);
+    }
+
+    #[test]
+    fn reported_l_inside_kick_fumen_is_reachable_with_srs_plus_softdrop_and_180() {
+        // The board immediately before the L placement on page 3 of:
+        // v115@9gC8EeE8DeF8CeG8DeC8Je1QYBA0AAAAvhDxhQBApA?AAAimQBAsAAAAplQTAJoo2AFjsRASYlRASYD5DuY8CAAAPP?AQIKvDll2TASIvBElC6CA
+        // Tetris Workout coordinates use y=39 for the floor row.
+        let mut board = Board::new();
+        for (y, row) in [
+            (39usize, "###.######"),
+            (38usize, "###..#####"),
+            (37usize, "###....###"),
+            (36usize, "###.######"),
+        ] {
+            for (x, cell) in row.chars().enumerate() {
+                if cell == '#' {
+                    board.rows[y] |= 1 << x;
+                    board.cells[y * WIDTH + x] = 8;
+                }
+            }
+        }
+
+        // From L-East at (2,35), a clockwise turn first fails without a kick,
+        // then fails test 1 (1,0), and succeeds on test 2 (1,1).
+        assert_eq!(try_rotate(&board, 3, 1, 2, 35, 1), Some((2, 3, 36, false)));
+
+        let reachable = search_reachability(&board, 3);
+        let target = [(6, 37), (5, 37), (4, 37), (4, 38)];
+        let target_key = cells_key_from_positions(target);
+        let matches = reachable.by_cells.get(&target_key).expect("the L target placement should be indexed");
+        let placement = matches.iter().find(|candidate| candidate.x == 4 && candidate.y == 36 && candidate.rot == 2)
+            .expect("the Fumen's L-South placement should be reachable");
+        let path = reachable.path_to(placement);
+        assert!(path.iter().any(|operation| operation == "180"), "the route should use the TETR.IO 180 input: {path:?}");
+        assert!(path.iter().any(|operation| operation == "CW"), "the route should use the inward clockwise kick: {path:?}");
+        assert_eq!(path.last().map(String::as_str), Some("HD"));
     }
 
     #[test]

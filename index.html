@@ -101,7 +101,27 @@
     .piece-chip input { position: absolute; opacity: 0; pointer-events: none; }
     .piece-chip:has(input:checked) { border-color: var(--accent); color: #061c1c; background: var(--accent); }
     .pattern-box { padding: 10px 11px; border: 1px solid #2b5360; border-radius: 9px; background: #0b1a22; color: #9be7d8; font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; min-height: 43px; }
-    .pattern-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 7px; }
+    .bag-planner { display:grid; grid-template-columns:minmax(120px,.8fr) minmax(0,1.2fr); gap:12px; align-items:start; }
+    .bag-options { min-width:0; }
+    .bag-options .inline-control { justify-content:space-between; flex-wrap:wrap; margin-top:10px; }
+    .bag-options .inline-control input { width:64px; padding:7px 8px; text-align:center; }
+    .bag-visualizer { min-width:0; padding:9px; border:1px solid #2b3c50; border-radius:10px; background:#0a141e; }
+    .bag-visualizer-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0 0 8px; color:#d4dfeb; font-size:10px; font-weight:800; }
+    .bag-visualizer-hint { color:var(--muted); font-size:9px; font-weight:500; text-align:right; }
+    .bag-visualizer-grid { display:grid; grid-template-columns:30px repeat(2,minmax(0,1fr)); gap:4px; }
+    .bag-column { min-width:0; }
+    .bag-column-title { min-height:17px; margin-bottom:4px; color:#aebfd0; font-size:9px; font-weight:800; text-align:center; white-space:nowrap; }
+    .bag-column-title.current-title { color:#8edfd1; }
+    .bag-slots { display:grid; grid-template-rows:repeat(7,23px); gap:3px; }
+    .bag-slot { display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; overflow:hidden; border:1px solid #2b3d50; border-radius:5px; background:#111e2a; color:#d3deea; }
+    .bag-slot.current { border-color:#4bbba9; background:#143039; box-shadow:inset 0 0 0 1px rgba(75,187,169,.28); }
+    .bag-slot.unknown { border-style:dotted; border-width:2px; border-color:#66798c; color:#a8b8c8; background:#101a25; font-size:9px; font-weight:800; font-variant-numeric:tabular-nums; }
+    .bag-slot.used { opacity:.42; filter:grayscale(1); border-color:#354252; background:#0c141d; }
+    .bag-slot.unused { border-style:dashed; border-color:rgba(55,75,96,.5); background:rgba(13,22,32,.45); }
+    .bag-slot.current { border-color:#4bbba9; background:#143039; box-shadow:inset 0 0 0 1px rgba(75,187,169,.28); }
+    .bag-slot .piece-icon { width:23px; height:18px; }
+    .bag-hold-slot { height:23px; }
+    .bag-pattern-status { margin-top:8px; color:var(--muted); font-size:10px; line-height:1.45; }
     .warning { color: var(--warning); }
     .error { color: var(--danger); }
     .notice { padding: 9px 10px; border: 1px solid rgba(242,196,119,.23); border-radius: 9px; background: rgba(94,67,28,.16); color: #d8bd8e; font-size: 11px; line-height: 1.5; }
@@ -182,7 +202,8 @@
     #solutionGrid { display:block; }
     .solution-card { min-width: 0; border: 1px solid #2b3c50; border-radius: 11px; background: #101923; overflow: hidden; transition: border-color .18s, box-shadow .18s, background .18s; cursor:pointer; }
     .solution-card:hover,.solution-card:focus-visible { border-color:#5d8199; box-shadow:0 0 0 2px rgba(104,169,190,.13); outline:none; }
-    .solution-variant-hint { color:#8edfd1; font-size:9px; font-weight:700; white-space:nowrap; }
+    #resultsModal.live-search-refreshing .solution-card:hover:not(.perfect-coverage) { border-color:#2b3c50; box-shadow:none; }
+    #resultsModal.live-search-refreshing .solution-card.perfect-coverage:hover { border-color:#b58c49; box-shadow:0 0 0 1px rgba(224,181,104,.13),0 8px 24px rgba(0,0,0,.2); }
     .solution-card.perfect-coverage { border-color: #b58c49; background: linear-gradient(150deg,rgba(91,68,35,.3),#101923 58%); box-shadow: 0 0 0 1px rgba(224,181,104,.13),0 8px 24px rgba(0,0,0,.2); }
     .solution-card.perfect-coverage .solution-top { background: linear-gradient(90deg,rgba(128,91,35,.16),transparent); }
     .solution-card.perfect-coverage .solution-probability { color: #ffdf9c; text-shadow: 0 0 16px rgba(242,196,119,.2); }
@@ -219,7 +240,9 @@
     .solution-preview-meta { width:100%; min-width:0; margin-top:6px; color:var(--muted); font-size:10px; line-height:1.5; text-align:center; font-variant-numeric:tabular-nums; }
     .solution-step-track { width:100%; max-width:160px; height:3px; margin:6px auto 0; overflow:hidden; border-radius:99px; background:#263747; }
     .solution-step-fill { width:0; height:100%; border-radius:inherit; background:var(--accent); transition:width .2s linear; }
-    .solution-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-top: 1px solid #253647; color: var(--muted); font-size: 10px; }
+    .solution-foot { display:flex; align-items:center; justify-content:flex-start; gap:12px; padding:8px 11px; border-top:1px solid #253647; color:var(--muted); font-size:10px; }
+    .solution-rank { flex:0 0 auto; margin-right:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+    .solution-foot-links { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-left:auto; text-align:right; }
     .solution-foot a, .all-link { color: #8edfd1; text-decoration: none; }
     .solution-foot a:hover, .all-link:hover { text-decoration: underline; }
     .console { max-height: 260px; overflow: auto; padding: 11px; border: 1px solid #293b50; background: #09111a; border-radius: 9px; color: #b6c7d8; white-space: pre-wrap; overflow-wrap: anywhere; font: 10px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
@@ -239,7 +262,7 @@
     .variant-entry-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:9px 11px; border-bottom:1px solid #253647; }
     .variant-entry-title { color:#dce7f2; font-size:11px; font-weight:750; overflow-wrap:anywhere; }
     .variant-entry-kind { color:#8edfd1; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
-    .variant-entry-links { display:flex; gap:12px; padding:8px 11px; border-top:1px solid #253647; font-size:10px; }
+    .variant-entry-links { display:flex; justify-content:flex-end; gap:12px; padding:8px 11px; border-top:1px solid #253647; font-size:10px; text-align:right; }
     .variant-entry-links a { color:#8edfd1; text-decoration:none; }
     .variant-entry-links a:hover { text-decoration:underline; }
     .variant-note { margin:0 0 12px; color:var(--muted); font-size:11px; line-height:1.5; }
@@ -268,7 +291,7 @@
     .footer { color: #70849a; font-size: 10px; padding: 14px 3px 3px; text-align: center; }
     @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
     @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(23, 15px); } .editor-cell { width:15px;height:15px;min-width:15px;min-height:15px; } .solution-preview-wrap { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; } .solution-board { grid-template-columns:repeat(10,9px); } .solution-board .solution-cell { width:9px;height:9px; } }
+    @media (max-width: 550px) { .connection span:last-child { display: none; } .topbar { gap: 10px; } .result-grid { grid-template-columns: 1fr; } .optional-grid { grid-template-columns: 1fr 1fr; } .card-body { padding: 13px; } .card-head { padding: 13px; } .piece-grid { gap: 5px; } .piece-select { height: 38px; } .bag-planner { grid-template-columns:1fr; } .bag-options { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; align-items:center; } .bag-options .section-label { grid-column:1 / -1; margin-bottom:0; } .bag-options .inline-control { margin-top:0; gap:5px; } .bag-options .inline-control label { font-size:10px; } .bag-options .inline-control input { width:58px; } .bag-visualizer { width:100%; } .native-editor { gap: 8px; } .editor-side { max-width:145px; } .editor-board { grid-template-columns: repeat(10, 15px); grid-template-rows: repeat(23, 15px); } .editor-cell { width:15px;height:15px;min-width:15px;min-height:15px; } .solution-preview-wrap { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; } .solution-board { grid-template-columns:repeat(10,9px); } .solution-board .solution-cell { width:9px;height:9px; } }
   </style>
 </head>
 <body>
@@ -278,7 +301,7 @@
       <div class="brand-title">PC Finder</div>
     </div>
     <div class="top-actions">
-      <button type="button" class="connection" id="connectionButton" title="Rust backend status"><span id="connectionDot" class="dot"></span><span id="connectionText">Checking local setup…</span></button>
+      <button type="button" class="connection" id="connectionButton" title="pc-finder-backend status"><span id="connectionDot" class="dot"></span><span id="connectionText">pc-finder-backend</span></button>
     </div>
   </header>
 
@@ -358,20 +381,27 @@
             <div class="history-grid" id="historyGrid"></div>
 
             <div class="divider"></div>
-            <div class="section-label"><span>Bag boundary</span></div>
-            <label class="checkline" style="margin-bottom:9px"><input type="checkbox" id="allSequenceInCurrentBag" checked><span>Sequence stays in current bag</span></label>
-            <div id="boundaryControl" class="row hidden" style="margin-bottom:11px">
-              <label class="small muted" for="currentBagCount">Pieces in current bag</label>
-              <input class="field" type="number" id="currentBagCount" min="0" max="6" value="5" style="width:76px">
-            </div>
-            <div class="row" style="margin-top:8px; gap:12px; flex-wrap:wrap">
-              <div class="inline-control"><label for="nextBagCount" title="How many pieces to include from the next 7-bag.">Next-bag pieces</label><input class="field" id="nextBagCount" type="number" min="0" max="7" value="3"></div>
+            <div class="bag-planner">
+              <div class="bag-options">
+                <div class="section-label"><span>Bag boundary</span></div>
+                <div class="inline-control">
+                  <label for="currentBagCount" title="How many known sequence pieces belong to the current 7-bag.">Pieces in current bag</label>
+                  <input class="field" type="number" id="currentBagCount" min="0" max="6" value="0">
+                </div>
+                <div class="inline-control">
+                  <label for="nextBagCount" title="How many pieces to include from the next 7-bag.">Next-bag pieces</label>
+                  <input class="field" id="nextBagCount" type="number" min="0" max="7" value="3">
+                </div>
+              </div>
+              <div class="bag-visualizer" aria-label="Visual preview of current and next 7-bags">
+                <div class="bag-visualizer-heading"><span>7-bag preview</span><span class="bag-visualizer-hint">draw order ↓</span></div>
+                <div class="bag-visualizer-grid" id="bagVisualizer"></div>
+              </div>
             </div>
 
             <div style="margin-top:15px">
               <div class="section-label"><span id="patternSectionTitle">Generated pattern</span><button class="btn subtle" id="copyPatternButton">Copy</button></div>
               <div class="pattern-box" id="patternPreview">*p7, *p3</div>
-              <div class="pattern-meta"><span class="help" id="patternMeta"></span><span class="small muted" id="patternPieces"></span></div>
               <label class="checkline" style="margin-top:11px"><input type="checkbox" id="manualPatternToggle"><span>Override pattern manually</span></label>
               <div id="manualPatternPanel" class="hidden" style="margin-top:9px">
                 <textarea class="field" id="manualPatternInput" rows="3" spellcheck="false" placeholder="*p7&#10;I, [^I]p3"></textarea>
@@ -454,6 +484,7 @@
           <div class="card-body">
             <p class="variant-note" id="variantModalNote">All known placement-order variants for this target layout.</p>
             <div class="variant-list" id="variantModalGrid"></div>
+            <button class="btn subtle block hidden" id="loadMoreVariantsButton" style="margin-top:12px">Load more variants</button>
           </div>
         </section>
       </div>
@@ -502,6 +533,14 @@
       kind: 'minimal',
       parsed: { minimal: null, unique: null },
       specialParsed: { b2b: null, combo: null, iQuad: null },
+      specialGroupMaps: { b2b: new Map(), combo: new Map(), iQuad: new Map() },
+      pathResultsByCode: new Map(),
+      originalUniqueByCode: new Map(),
+      pathClassificationPromises: new Map(),
+      activeQueueCheckConfig: null,
+      boundaryManuallySet: false,
+      variantModalData: null,
+      variantModalTargetCode: null,
       evaluationKinds: [],
       evaluationJobId: null,
       evaluationStatus: null,
@@ -531,7 +570,8 @@
 
     const PIECE_CELLS = {
       I:[[0,1],[1,1],[2,1],[3,1]], O:[[1,0],[2,0],[1,1],[2,1]],
-      T:[[0,0],[1,0],[2,0],[1,1]], S:[[1,0],[2,0],[0,1],[1,1]],
+      // SRS spawn orientation: the T stem points upward.
+      T:[[1,0],[0,1],[1,1],[2,1]], S:[[1,0],[2,0],[0,1],[1,1]],
       Z:[[0,0],[1,0],[1,1],[2,1]], L:[[2,0],[0,1],[1,1],[2,1]],
       J:[[0,0],[0,1],[1,1],[2,1]]
     };
@@ -539,11 +579,15 @@
     function pieceSvg(piece, large=false) {
       if (!piece) return '';
       const cells = PIECE_CELLS[piece];
-      const maxX = Math.max(...cells.map(c=>c[0])) + 1;
-      const maxY = Math.max(...cells.map(c=>c[1])) + 1;
+      const minX = Math.min(...cells.map(c=>c[0]));
+      const minY = Math.min(...cells.map(c=>c[1]));
+      const maxX = Math.max(...cells.map(c=>c[0]));
+      const maxY = Math.max(...cells.map(c=>c[1]));
       const unit = 10, gap = 1;
-      const rects = cells.map(([x,y]) => `<rect x="${x*(unit+gap)}" y="${y*(unit+gap)}" width="${unit}" height="${unit}" rx="1.3" fill="${PIECE_COLORS[piece]}" stroke="rgba(0,0,0,.22)" stroke-width=".7"/>`).join('');
-      return `<svg class="piece-icon${large?' large':''} piece-${piece}" viewBox="0 0 ${maxX*(unit+gap)-gap} ${maxY*(unit+gap)-gap}" role="img" aria-label="${piece} piece">${rects}</svg>`;
+      const width = (maxX-minX+1)*(unit+gap)-gap;
+      const height = (maxY-minY+1)*(unit+gap)-gap;
+      const rects = cells.map(([x,y]) => `<rect x="${(x-minX)*(unit+gap)}" y="${(y-minY)*(unit+gap)}" width="${unit}" height="${unit}" rx="1.3" fill="${PIECE_COLORS[piece]}" stroke="rgba(0,0,0,.22)" stroke-width=".7"/>`).join('');
+      return `<svg class="piece-icon${large?' large':''} piece-${piece}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${piece} piece">${rects}</svg>`;
     }
     let piecePickerCounter = 0;
     function closePiecePickers() {
@@ -639,12 +683,10 @@
       const hold = $('holdPiece').value;
       const sequence = [...(current ? [current] : []), ...queue];
       const history = [...$('historyGrid').querySelectorAll('input:checked')].map(x => x.value);
-      const sameBag = $('allSequenceInCurrentBag').checked;
       const maxBoundary = sequence.length;
-      const boundaryInput = Math.max(0, Math.min(maxBoundary, Number($('currentBagCount').value || 0)));
-      const boundary = sameBag ? maxBoundary : boundaryInput;
+      const boundary = Math.max(0, Math.min(maxBoundary, Number($('currentBagCount').value || 0)));
       const nextTarget = Math.max(0, Math.min(7, Number($('nextBagCount').value || 0)));
-      return { queue, queueSlots, current, hold, sequence, history, sameBag, boundary, nextTarget, holdInCurrentBag: $('holdInCurrentBag').checked };
+      return { queue, queueSlots, current, hold, sequence, history, boundary, nextTarget, holdInCurrentBag: $('holdInCurrentBag').checked };
     }
 
     let syncingQuickQueue = false;
@@ -655,7 +697,7 @@
       slots.push($('currentPiece').value || '-');
       slots.push($('holdPiece').value || '-');
       // Bag history is a set of marked pieces, so emit its selected letters
-      // compactly after the seven positional queue slots (e.g. iolts--szj).
+      // compactly after the seven positional queue slots (e.g. iolts--j).
       const history = new Set([...$('historyGrid').querySelectorAll('input:checked')].map(input => input.value));
       // History is appended after seven positional slots. Keep the empty slots
       // when history exists so a history-only Z is `-------z`, not `z`.
@@ -675,7 +717,7 @@
         $('queueQuickInput').setAttribute('aria-invalid', 'true');
         $('queueQuickError').textContent = raw.length > 14
           ? 'The quick input allows 7 queue positions plus up to 7 distinct bag-history pieces.'
-          : 'Use I, O, T, S, Z, L, J and “-” in the first 7 slots; after that, list each used bag piece once (for example: iolts--szj).';
+          : 'Use I, O, T, S, Z, L, J and “-” in the first 7 slots; after that, list each used bag piece once (for example: iolts--j).';
         $('queueQuickError').classList.remove('hidden');
         return false;
       }
@@ -701,7 +743,8 @@
       $('queueQuickInput').removeAttribute('aria-invalid');
       const seq = getInputs().sequence;
       $('currentBagCount').max = String(seq.length);
-      if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+      if (!state.boundaryManuallySet) $('currentBagCount').value = String(seq.length);
+      else $('currentBagCount').value = String(Math.min(seq.length, Math.max(0, Number($('currentBagCount').value || 0))));
       updatePattern();
       return true;
     }
@@ -721,17 +764,16 @@
         }
         $('holdInCurrentBag').checked = true;
         $('historyGrid').querySelectorAll('input').forEach(input => input.checked = false);
-        $('allSequenceInCurrentBag').checked = true;
-        $('currentBagCount').value = '5';
+        state.boundaryManuallySet = false;
+        $('currentBagCount').value = '0';
         $('nextBagCount').value = '3';
-        $('boundaryControl').classList.add('hidden');
         $('queueQuickInput').value = '';
         $('queueQuickError').classList.add('hidden');
         $('queueQuickInput').removeAttribute('aria-invalid');
       } finally {
         syncingQuickQueue = false;
       }
-      $('currentBagCount').max = '5';
+      $('currentBagCount').max = '0';
       updatePattern();
     }
 
@@ -812,6 +854,145 @@
       return { pattern, summary, totalPool, currentRemaining, currentKnown, nextBagKnown, unknownNextCount, secondBagTotal, thirdBagCount, inputs: x };
     }
 
+    function makeBagSlot(content, className='', title='') {
+      const slot = document.createElement('div');
+      slot.className = `bag-slot${className ? ` ${className}` : ''}`;
+      if (title) slot.title = title;
+      if (content) slot.innerHTML = content;
+      return slot;
+    }
+
+    function renderBagVisualizer() {
+      const host = $('bagVisualizer');
+      if (!host) return;
+      const x = getInputs();
+      const boundary = x.boundary;
+      const currentKnownSequence = x.sequence.slice(0, boundary);
+      const nextKnownSequence = x.sequence.slice(boundary);
+      const usedPieces = [...new Set([
+        ...x.history,
+        ...(x.hold && x.holdInCurrentBag ? [x.hold] : [])
+      ])];
+      const currentKnown = [...usedPieces, ...currentKnownSequence];
+      const currentRemaining = PIECES.filter(piece => !currentKnown.includes(piece));
+      const nextKnownUnique = [...new Set(nextKnownSequence)];
+      const nextRemainingPieces = PIECES.filter(piece => !nextKnownUnique.includes(piece));
+      const currentPoolCount = (x.hold ? 1 : 0) + boundary + currentRemaining.length;
+      const minimumSecondBagTarget = Math.max(0, 10 - currentPoolCount);
+      const secondBagTarget = Math.max(x.nextTarget, nextKnownSequence.length, minimumSecondBagTarget);
+      const secondBagTotal = Math.min(7, secondBagTarget);
+      const unknownNextCount = Math.max(0, secondBagTotal - nextKnownSequence.length);
+
+      // The active piece is always the first current-bag slot when its bag
+      // boundary says it belongs here. With an unknown active piece, that
+      // first slot is one of the remaining unknown pieces.
+      const currentSlots = [];
+      const activeInCurrentBag = boundary > 0;
+      if (!x.current) {
+        if (currentRemaining.length > 0) {
+          currentSlots.push({
+            chance:1,
+            denominator:currentRemaining.length,
+            forcedPiece:currentRemaining.length === 1 ? currentRemaining[0] : null,
+            active:true
+          });
+        } else {
+          currentSlots.push({empty:true, active:true});
+        }
+      } else if (activeInCurrentBag) {
+        currentSlots.push({piece:x.current, active:true});
+      }
+
+      const futureCurrentKnown = activeInCurrentBag && x.current
+        ? currentKnownSequence.slice(1)
+        : (activeInCurrentBag ? currentKnownSequence : []);
+      for (const piece of futureCurrentKnown) currentSlots.push({piece});
+
+      // Unknown draws do not reveal which piece was drawn. Their per-piece
+      // probability therefore remains 1/N for every unknown slot in the bag.
+      const unknownCurrentCount = Math.max(0, currentRemaining.length - (!x.current ? 1 : 0));
+      for (let i=0; i<unknownCurrentCount; i++) {
+        currentSlots.push({
+          chance:1,
+          denominator:currentRemaining.length,
+          forcedPiece:currentRemaining.length === 1 ? currentRemaining[0] : null
+        });
+      }
+      // History/held pieces are shown as used, rather than disappearing from
+      // the seven cells. They follow the upcoming slots so the active piece
+      // remains at the top of the current-bag column.
+      for (const piece of usedPieces) currentSlots.push({piece, used:true});
+
+      const nextSlots = nextKnownSequence.map((piece, index) => ({
+        piece,
+        active:!!x.current && boundary === 0 && index === 0 && piece === x.current
+      }));
+      for (let i=0; i<unknownNextCount; i++) {
+        nextSlots.push({
+          chance:1,
+          denominator:nextRemainingPieces.length,
+          forcedPiece:nextRemainingPieces.length === 1 ? nextRemainingPieces[0] : null
+        });
+      }
+
+      host.replaceChildren();
+      const holdColumn = document.createElement('div');
+      holdColumn.className = 'bag-column';
+      const holdTitle = document.createElement('div');
+      holdTitle.className = 'bag-column-title';
+      holdTitle.textContent = 'Hold';
+      holdColumn.append(holdTitle);
+      holdColumn.append(makeBagSlot(
+        x.hold ? pieceSvg(x.hold, true) : '—',
+        `bag-hold-slot${x.hold ? '' : ' unused'}`,
+        x.hold ? `Held ${x.hold} piece${x.holdInCurrentBag ? ' · counted in current bag' : ' · from a previous bag'}` : 'Hold is empty'
+      ));
+      host.append(holdColumn);
+
+      const columns = [
+        {key:'current', title:'Current bag', titleClass:'current-title', items:currentSlots},
+        {key:'next', title:'Next bag', items:nextSlots}
+      ];
+      for (const column of columns) {
+        const section = document.createElement('div');
+        section.className = 'bag-column';
+        const title = document.createElement('div');
+        title.className = `bag-column-title${column.titleClass ? ` ${column.titleClass}` : ''}`;
+        title.textContent = column.title;
+        section.append(title);
+        const stack = document.createElement('div');
+        stack.className = 'bag-slots';
+        const items = column.items || [];
+        for (let row=0; row<7; row++) {
+          const item = items[row];
+          if (item?.piece && PIECES.includes(item.piece)) {
+            const classes = [item.active ? 'current' : '', item.used ? 'used' : 'known'].filter(Boolean).join(' ');
+            stack.append(makeBagSlot(
+              pieceSvg(item.piece, true),
+              classes,
+              item.used ? `${column.title} · ${item.piece} piece already used` : `${column.title} · ${item.piece} piece${item.active ? ' · current piece' : ''}`
+            ));
+          } else if (item?.chance) {
+            const fraction = item.denominator === 1 && item.forcedPiece
+              ? pieceSvg(item.forcedPiece, true)
+              : `1/${Math.max(1,item.denominator)}`;
+            const classes = [item.active ? 'unknown current' : 'unknown'].join(' ');
+            stack.append(makeBagSlot(
+              fraction,
+              classes,
+              `${column.title} · each remaining piece has a ${item.denominator === 1 ? 'certain' : `1 in ${item.denominator}`} chance at this unknown draw`
+            ));
+          } else if (item?.empty) {
+            stack.append(makeBagSlot('—', 'unused current', 'No current-bag pieces remain for this position'));
+          } else {
+            stack.append(makeBagSlot('', 'unused', 'Not included in the current search horizon'));
+          }
+        }
+        section.append(stack);
+        host.append(section);
+      }
+    }
+
     function updatePattern() {
       if ($('manualPatternToggle').checked) {
         const manual = $('manualPatternInput').value.trim();
@@ -821,38 +1002,31 @@
           $('patternPreview').textContent = 'Manual pattern required';
           $('patternError').textContent = 'Enter at least one pattern. Lines beginning with # are comments.';
           $('patternError').classList.remove('hidden');
-          $('patternMeta').textContent = 'The generated queue pattern is being ignored.';
-          $('patternPieces').textContent = '';
           state.lastPattern = '';
         } else {
           $('patternError').classList.add('hidden');
           $('patternPreview').textContent = manual;
-          $('patternMeta').textContent = 'Manual override · generated queue settings are ignored';
-          $('patternPieces').textContent = 'Custom pattern';
           state.lastPattern = manual;
         }
+        renderBagVisualizer();
         setRunButtons();
         return;
       }
       $('patternSectionTitle').textContent = 'Generated pattern';
-      const liveQueueSummary = summarizeQueueInputs(getInputs());
-      $('patternMeta').textContent = liveQueueSummary;
       const result = makePattern();
       if (result.error) {
         $('patternPreview').textContent = 'Pattern unavailable';
         $('patternError').textContent = result.error;
         $('patternError').classList.remove('hidden');
-        $('patternMeta').textContent = `${liveQueueSummary} · Resolve the queue or bag-state issue before running.`;
-        $('patternPieces').textContent = '';
+        renderBagVisualizer();
         state.lastPattern = '';
         setRunButtons();
         return;
       }
       $('patternError').classList.add('hidden');
       $('patternPreview').textContent = result.pattern;
-      $('patternMeta').textContent = result.summary;
-      $('patternPieces').textContent = `${result.totalPool} available pieces`;
       state.lastPattern = result.pattern;
+      renderBagVisualizer(result);
       setRunButtons();
     }
 
@@ -1438,19 +1612,19 @@
         const config = await api('/api/config');
         state.configured = !!config.configured;
         if (state.configured) {
-          setConnection(true, 'Solver backend');
-          $('connectionButton').title = `Solver backend · PID ${config.processId || 'unknown'} · ${config.backendVersion || 'unknown version'}`;
+          setConnection(true, 'pc-finder-backend');
+          $('connectionButton').title = `pc-finder-backend · PID ${config.processId || 'unknown'} · ${config.backendVersion || 'unknown version'}`;
           $('setupModal').classList.add('hidden');
         } else {
-          setConnection(false, 'Solver backend offline');
-          $('connectionButton').title = 'The local Rust backend is not responding.';
+          setConnection(false, 'pc-finder-backend');
+          $('connectionButton').title = 'pc-finder-backend is not responding.';
           $('setupMessage').textContent = 'The local Rust backend did not report ready. Restart PC Finder.';
           $('setupModal').classList.add('hidden');
         }
       } catch (err) {
         state.configured = false;
-        setConnection(false, 'Solver backend offline');
-        $('connectionButton').title = 'The local Rust backend is not responding.';
+        setConnection(false, 'pc-finder-backend');
+        $('connectionButton').title = 'pc-finder-backend is not responding.';
         $('setupMessage').textContent = `Cannot contact the local Rust backend: ${err.message}. Start PC Finder with start.bat (Windows) or start.sh (Linux/macOS).`;
         $('setupModal').classList.add('hidden');
       } finally {
@@ -1673,59 +1847,36 @@
 
     function kindLabel(kind) { return ({ b2b:'B2B', combo:'Combo', iQuad:'Quad End' })[kind] || kind; }
 
-    function makeSpecialParsed(kind, results) {
+    function createSpecialParsed(kind) {
       const title = kind === 'b2b' ? 'B2B-preserving reachable setups' : (kind === 'combo' ? 'Combo-preserving placement paths' : 'Reachable Quad End setups');
-      // Keep one main result card per physical target layout. Each retained
-      // placement order remains available inside layoutVariants, so the card
-      // count describes layouts rather than making each permutation look like
-      // an unrelated solution.
-      const rawResults = results.flatMap(result => Array.isArray(result.layoutVariants) && result.layoutVariants.length
-        ? result.layoutVariants
-        : [result]);
-      const byLayout = new Map();
-      for (const result of rawResults) {
-        const source = result.sourceCode || result.href || '';
-        const signature = staticPlacementSignature(source);
-        const key = signature || extractFumenCode(source) || source || result.sequence || `result-${byLayout.size}`;
-        let group = byLayout.get(key);
-        if (!group) {
-          group = {variants:[], variantKeys:new Set(), representative:result, signature:key};
-          byLayout.set(key, group);
-        }
-        const orderKey = result.animationFrames?.length
-          ? workoutPlacementOrderKey(result.animationFrames)
-          : (fumenPlacementOrderKey(result.href || source) || result.sequence || result.href || source);
-        // More than one movement/spin trace can represent the same actual
-        // sequence of target placements. Keep that as one order variant.
-        if (!group.variantKeys.has(orderKey)) {
-          group.variantKeys.add(orderKey);
-          group.variants.push(result);
-        }
-        // Prefer a native movement replay as the representative card preview.
-        if (result.animationFrames?.length && !group.representative.animationFrames?.length) group.representative = result;
-      }
-      const groupedResults = [...byLayout.values()].map(group => {
-        const representative = group.representative;
-        return {
-          ...representative,
-          layoutSignature:group.signature,
-          layoutVariants:group.variants,
-          layoutVariantCount:group.variants.length,
-          variantLimitReached:group.variants.some(result => result.variantLimitReached)
-        };
-      });
-      groupedResults.sort((a,b) => ((Number(b.probability) >= 0 ? Number(b.probability) : -1) - (Number(a.probability) >= 0 ? Number(a.probability) : -1)) || ((Number(b.count)||0) - (Number(a.count)||0)));
+      const results = [];
       return {
-        kind, total:groupedResults.length, results:groupedResults,
-        inputSequences:rawResults.find(result => result.totalQueues != null)?.totalQueues ?? state.parsed.unique?.inputSequences ?? null,
-        allHref:'', headerText:`${groupedResults.length} verified target layouts`,
-        sections:[{ key:'verified', title, results:groupedResults }]
+        kind, total:0, results,
+        inputSequences:state.parsed.unique?.inputSequences ?? null,
+        allHref:'', headerText:'0 verified target layouts',
+        sections:[{key:'verified', title, results}],
+        _needsSort:false
       };
     }
 
+    function finalizeSpecialParsed(kind) {
+      const data = state.specialParsed[kind];
+      if (!data || !data._needsSort) return data;
+      const status = state.evaluationStatus?.kindStatus?.[kind] || '';
+      if (['queued','running'].includes(status)) return data;
+      data.results.sort((a,b) => ((Number(b.probability) >= 0 ? Number(b.probability) : -1) - (Number(a.probability) >= 0 ? Number(a.probability) : -1)) || ((Number(b.count)||0) - (Number(a.count)||0)));
+      data.total = data.results.length;
+      data.headerText = `${data.total} verified target layouts`;
+      data.sections[0].results = data.results;
+      data._needsSort = false;
+      return data;
+    }
+
     function findOriginalUniqueResult(code) {
+      const normalized = extractFumenCode(code);
+      if (normalized && state.originalUniqueByCode.has(normalized)) return state.originalUniqueByCode.get(normalized);
       const data = state.parsed.unique;
-      return data?.results?.find(item => extractFumenCode(item.href) === code) || null;
+      return data?.results?.find(item => extractFumenCode(item.href) === normalized) || null;
     }
 
     // Create an order-independent identity for a target layout. Fumen pages
@@ -1835,9 +1986,21 @@
       const uniqueResults = state.parsed.unique?.results || [];
       const minimalResults = state.parsed.minimal?.results || [];
       if (!uniqueResults.length && !minimalResults.length) throw new Error('The Minimal/Unique Path results are not loaded; Tetris Workout needs candidate Fumen layouts from the Rust Path search first.');
-      // The hidden pass classifies both Unique and Minimal target layouts.
-      // Visible B2B / Quad End / Combo passes remain restricted to Unique,
-      // preserving their existing source set.
+      // Retain both Unique and Minimal layouts for on-demand queue-compatible
+      // classification. Visible B2B / Quad End / Combo passes still use Unique.
+      const queueCheckConfig = buildQueueCheckConfig();
+      state.activeQueueCheckConfig = queueCheckConfig ? JSON.parse(JSON.stringify(queueCheckConfig)) : null;
+      if (!kinds.length) {
+        // With no visible extended filters selected, don't decode/replay every
+        // candidate just to start an empty deferred-classification job.
+        state.evaluationStatus = {
+          status:'complete', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{},
+          pathClassificationStatus:'deferred', pathClassProcessed:0, pathClassTotal:0,
+          kindStatus:{}, kindErrors:{}, results:{}, done:true
+        };
+        $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout: no visible extended filters selected; queue-compatible layout checks will run only when a card is opened.\n`;
+        return state.evaluationStatus;
+      }
       const layouts = [];
       const seenLayouts = new Set();
       const skipped = [];
@@ -1857,6 +2020,7 @@
             if (seenLayouts.has(layoutKey)) continue;
             seenLayouts.add(layoutKey);
             layout.pathClassificationOnly = pathClassificationOnly;
+            layout.deferPathClassification = true;
             layouts.push(layout);
           } catch (error) {
             skipped.push({code, reason:error.message || String(error)});
@@ -1868,15 +2032,14 @@
       if (!layouts.length) throw new Error(`No usable Minimal/Unique target layouts could be decoded for Tetris Workout.${skipped.length ? ` First issue: ${skipped[0].reason}` : ''}`);
 
       const searchBudgetMs = 100000;
-      const queueCheckConfig = buildQueueCheckConfig();
-      // The always-on hidden Path-classification pass also needs the complete
-      // queue-compatible placement-order search, even with no visible filter.
+      // Queue-compatible PathClass variants are calculated only when a user
+      // opens a layout. This keeps the initial search focused on selected filters.
       const nodeLimit = 100000;
       state.targetSearchCancelled = false;
       state.targetSearchRunId = runId;
       state.evaluationStatus = {
         status:'running', totalCandidates:layouts.length, processedByKind:{}, checkedOrdersByKind:{},
-        pathClassificationStatus:'running', pathClassProcessed:0, pathClassTotal:layouts.length,
+        pathClassificationStatus:'deferred', pathClassProcessed:0, pathClassTotal:layouts.length,
         kindStatus:Object.fromEntries(kinds.map(kind => [kind,'running'])), kindErrors:{}, results:{}, logs:[]
       };
       $('abortSearchButton').classList.remove('hidden');
@@ -1885,7 +2048,7 @@
       const uniqueLayoutCount = layouts.filter(layout => !layout.pathClassificationOnly).length;
       const minimalOnlyLayoutCount = layouts.length - uniqueLayoutCount;
       $('consoleOutput').textContent += `${$('consoleOutput').textContent ? '\n' : ''}Tetris Workout second layer: loaded ${layouts.length} distinct target layouts (${uniqueLayoutCount} Unique, ${minimalOnlyLayoutCount} Minimal-only); ${skipped.length} layouts skipped during Fumen replay/geometry validation.\n`;
-      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. A hidden queue-permutation pass always runs for Unique/Minimal classification; it checks whether any queue-compatible placement order avoids line clears before the final PC placement. ${kinds.length ? `Each selected visible filter (${kinds.map(kindLabel).join(' + ')}) also runs as an independent search pass.` : 'No visible extended filters are selected.'} Passes share only reachability/queue caches, not DFS history or deduplication. Completed orders must preserve the target layout's Perfect Clear and, when queue/hold information is known, pass a final queue-feasibility check. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear. The displayed search-state count is aggregated across all passes.\n`;
+      $('consoleOutput').textContent += `Tetris Workout core: native Rust SRS+ 90°/180° reachability, T-spin and immobility-based all-spin classification. Queue-compatible Path order classification is deferred until a layout is opened. ${kinds.length ? `Each selected visible filter (${kinds.map(kindLabel).join(' + ')}) runs as an independent search pass.` : 'No visible extended filters are selected.'} Passes share only reachability/queue caches, not DFS history or deduplication. Completed orders preserve the target layout's Perfect Clear and, when queue/hold information is known, pass a final queue-feasibility check. Combo requires a line clear followed by uninterrupted line clears through the final perfect clear. The displayed search-state count is aggregated across the selected filters.\n`;
       if (skipped.length) $('consoleOutput').textContent += `Tetris Workout candidate validation skips: ${skipped.slice(0,3).map(item => `${item.code}: ${item.reason}`).join(' | ')}\n`;
       $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
 
@@ -1904,13 +2067,7 @@
             console.warn('Ignored PathClass result without a final Perfect Clear frame:', message.code);
             return false;
           }
-          const previous = state.pathClassificationByCode.get(message.code);
-          if (previous && previous.noLineClear === message.noLineClear && previous.steps?.length && previous.steps.at(-1)?.allClear) return false;
-          const classification = {noLineClear:message.noLineClear, signature:message.signature || '', steps};
-          state.pathClassificationByCode.set(message.code, classification);
-          if (classification.signature) state.pathClassificationBySignature.set(classification.signature, classification);
-          applyPathOrderClassifications();
-          return true;
+          return storePathClassification(message.code, message.noLineClear, message.signature || '', steps);
         }
         const steps = convertTetrisWorkoutFrames(message.steps || []);
         const finalFrame = steps[steps.length - 1];
@@ -1968,9 +2125,7 @@
           evaluation.incompleteLayouts = status.incomplete || 0;
           evaluation.pathClassProcessed = state.pathClassificationByCode.size;
           evaluation.pathClassTotal = status.total || layouts.length;
-          evaluation.pathClassificationStatus = status.done
-            ? (state.pathClassificationByCode.size >= layouts.length ? 'complete' : 'partial')
-            : 'running';
+          evaluation.pathClassificationStatus = 'deferred';
           state.evaluationStatus = evaluation;
 
           const processed = Number(status.processed || 0);
@@ -2004,14 +2159,14 @@
           elapsedMs:finalState.elapsedMs, searchNodes:finalState.nodes,
           pathClassProcessed:state.pathClassificationByCode.size,
           pathClassTotal:finalState.total,
-          pathClassificationStatus:state.pathClassificationByCode.size >= layouts.length ? 'complete' : 'partial'
+          pathClassificationStatus:'deferred'
         };
         $('consoleOutput').textContent += `Tetris Workout second layer ${statusText}: ${finalState.processed}/${finalState.total} layouts, ${Number(finalState.nodes||0).toLocaleString()} search states, ${(Number(finalState.elapsedMs||0)/1000).toFixed(1)} seconds, ${Number(finalState.foundCount||0).toLocaleString()} verified setups, ${Number(finalState.incomplete||0)} layouts not fully searched.\n`;
         if (Number.isFinite(finalState.reachabilityCacheHits)) $('consoleOutput').textContent += `Shared SRS reachability cache: ${Number(finalState.reachabilityCacheHits).toLocaleString()} hits / ${Number(finalState.reachabilityCacheMisses||0).toLocaleString()} misses · ${Number(finalState.reachabilityCacheEntries||0).toLocaleString()} retained entries.\n`;
         if (Number.isFinite(finalState.placementIndexBuilds)) $('consoleOutput').textContent += `Reachable-placement indexes built: ${Number(finalState.placementIndexBuilds).toLocaleString()} (reused across target layouts).\n`;
         if (finalState.timedOut || finalState.incomplete) $('consoleOutput').textContent += 'Important: incomplete layouts are not counted as negative results; a time/node limit is not proof that no valid order exists.\n';
         $('consoleOutput').scrollTop = $('consoleOutput').scrollHeight;
-        $('consoleOutput').textContent += `Hidden Unique/Minimal queue-permutation classification: ${state.pathClassificationByCode.size}/${layouts.length} layouts classified.\n`;
+        $('consoleOutput').textContent += `Queue-compatible Path variants: deferred per layout until the user opens a solution card.\n`;
         if (kinds.includes('combo')) {
           const twComboCount = (state.specialParsed.combo?.results || []).filter(result => result.engine === 'tetris-workout').length;
           $('consoleOutput').textContent += `Tetris Workout Combo search: ${twComboCount} reachable placement-order solution(s) · ${Number(finalState.nodes||0).toLocaleString()} aggregate search states across selected filters · ${(Number(finalState.elapsedMs||0)/1000).toFixed(2)}s. These are target-layout placement orders, not queue/hold probabilities.\n`;
@@ -2078,9 +2233,7 @@
       const hasCoverCount = Number.isFinite(Number(queueCount)) && Number.isFinite(Number(totalQueues)) && Number(totalQueues) > 0;
       const probability = hasCoverCount ? (Number(queueCount) / Number(totalQueues)) * 100 : (useOriginalStats && Number.isFinite(original.probability) ? original.probability : -1);
       const row = {
-        href:code,
-        sourceCode,
-        sequence,
+        href:code, sourceCode, sequence,
         description:sequence ? `${sequenceLabel}: ${sequence}` : verification,
         sequenceLabel,
         percent:hasCoverCount ? `${probability.toFixed(2)}%` : (useOriginalStats ? (original.percent || '') : 'Verified'),
@@ -2093,9 +2246,46 @@
         animationFrames:animationFrames || null,
         variantLimitReached:!!variantLimitReached
       };
-      const current = state.specialParsed[kind]?.sections?.[0]?.results || [];
-      current.push(row);
-      state.specialParsed[kind] = makeSpecialParsed(kind, current);
+
+      // Results emitted for one Tetris Workout target share the original
+      // source Fumen. Use that stable key and append to its group directly.
+      // The old code decoded every Fumen and rebuilt every group for each
+      // arriving result, producing quadratic work during large searches.
+      const map = state.specialGroupMaps[kind] || (state.specialGroupMaps[kind] = new Map());
+      const layoutKey = extractFumenCode(sourceCode) || sourceCode || `${kind}|${map.size}`;
+      let group = map.get(layoutKey);
+      const orderKey = animationFrames?.length
+        ? workoutPlacementOrderKey(animationFrames)
+        : (fumenPlacementOrderKey(code) || sequence || code);
+      if (!group) {
+        group = {
+          ...row,
+          layoutSignature:layoutKey,
+          layoutVariants:[],
+          layoutVariantCount:0,
+          variantLimitReached:false,
+          _variantKeys:new Set()
+        };
+        map.set(layoutKey, group);
+        const data = state.specialParsed[kind] || (state.specialParsed[kind] = createSpecialParsed(kind));
+        data.results.push(group);
+        data.sections[0].results = data.results;
+        data._needsSort = true;
+        data.total = data.results.length;
+        data.headerText = `${data.total} verified target layouts`;
+      }
+      if (orderKey && !group._variantKeys.has(orderKey)) {
+        group._variantKeys.add(orderKey);
+        group.layoutVariants.push(row);
+        group.layoutVariantCount = group.layoutVariants.length;
+      }
+      group.variantLimitReached ||= !!variantLimitReached;
+      if (animationFrames?.length && !group.animationFrames?.length) {
+        Object.assign(group, row);
+        group.layoutSignature = layoutKey;
+        group.layoutVariants ||= [];
+        group.layoutVariantCount = group.layoutVariants.length;
+      }
       return true;
     }
 
@@ -2179,14 +2369,29 @@
       state.evaluationKinds = kinds;
       state.evaluationJobId = null;
       state.targetSearchCancelled = false;
-      state.evaluationStatus = {status:'running', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{}, pathClassificationStatus:'running', pathClassProcessed:0, pathClassTotal:0, kindStatus:Object.fromEntries(kinds.map(kind => [kind,'queued'])), kindErrors:{}, results:{}};
+      state.evaluationStatus = {status:'running', totalCandidates:0, processedByKind:{}, checkedOrdersByKind:{}, pathClassificationStatus:'deferred', pathClassProcessed:0, pathClassTotal:0, kindStatus:Object.fromEntries(kinds.map(kind => [kind,'queued'])), kindErrors:{}, results:{}};
       state.pathClassificationByCode = new Map();
       state.pathClassificationBySignature = new Map();
       state.evaluationSeen = new Set();
       state.evaluationAttempted = new Set();
       state.evaluationDiagnosticSeen = new Set();
       state.specialParsed = {b2b:null, combo:null, iQuad:null};
-      for (const kind of kinds) state.specialParsed[kind] = makeSpecialParsed(kind, []);
+      state.specialGroupMaps = {b2b:new Map(), combo:new Map(), iQuad:new Map()};
+      for (const kind of kinds) { state.specialGroupMaps[kind] = new Map(); state.specialParsed[kind] = createSpecialParsed(kind); }
+      state.pathResultsByCode = new Map();
+      state.originalUniqueByCode = new Map();
+      for (const result of state.parsed.unique?.results || []) {
+        const code = extractFumenCode(result.href);
+        if (code && !state.originalUniqueByCode.has(code)) state.originalUniqueByCode.set(code, result);
+      }
+      for (const pathKind of ['unique','minimal']) {
+        for (const result of state.parsed[pathKind]?.results || []) {
+          const code = extractFumenCode(result.href);
+          if (!code) continue;
+          if (!state.pathResultsByCode.has(code)) state.pathResultsByCode.set(code, []);
+          state.pathResultsByCode.get(code).push(result);
+        }
+      }
       updateTabs();
       updateViewResultsButton();
       $('abortSearchButton').classList.remove('hidden');
@@ -2196,8 +2401,8 @@
       // Each selected filter gets an isolated native search pass; Rust shares only safe reachability/queue caches.
       const localKinds = kinds.filter(kind => ['b2b','iQuad','combo'].includes(kind));
       try {
-        // This call always includes the hidden PathClass pass, even when no
-        // visible B2B / Quad End / Combo filter is enabled.
+        // Visible filters run immediately. Queue-compatible PathClass checks
+        // are deferred until the user opens an individual layout's variants.
         await runTetrisWorkoutSecondLayer(runId, localKinds);
       } catch (error) {
         const message = error.message || String(error);
@@ -2225,7 +2430,7 @@
       }
       finalStatus.done = true;
       const allKindsComplete = kinds.every(kind => finalStatus.kindStatus?.[kind] === 'complete')
-        && ['complete','partial'].includes(finalStatus.pathClassificationStatus);
+        && ['complete','partial','deferred'].includes(finalStatus.pathClassificationStatus);
       if (allKindsComplete) finalStatus.status = 'complete';
       else if (!finalStatus.status || finalStatus.status === 'running') finalStatus.status = state.targetSearchCancelled ? 'cancelled' : 'complete';
       state.evaluationStatus = finalStatus;
@@ -2367,60 +2572,121 @@
       };
     }
 
-    function applyPathOrderClassifications() {
+    function applyPathOrderClassification(code, classification) {
+      if (!code || !classification) return false;
+      const results = state.pathResultsByCode.get(code) || [];
       let changed = false;
-      for (const kind of ['unique','minimal']) {
-        const data = state.parsed[kind];
-        if (!data) continue;
-        const groups = new Map();
-        for (const result of data.results || []) {
-          const code = extractFumenCode(result.href);
-          const byCode = state.pathClassificationByCode.get(code);
-          let signature = result._layoutSignature || '';
-          if (!signature && code) {
-            signature = staticPlacementSignature(code);
-            result._layoutSignature = signature;
-          }
-          const classification = byCode || (signature ? state.pathClassificationBySignature.get(signature) : null);
-          const nextKey = classification
-            ? (classification.noLineClear ? 'no-clear' : 'with-clear')
-            : (result._pathGroupKey || 'solutions');
-          if (result._pathGroupKey !== nextKey) changed = true;
-          result._pathGroupKey = nextKey;
-          if (classification?.steps?.length && classification.steps.at(-1)?.allClear) {
-            result.animationFrames = classification.steps;
-            result.engine = 'tetris-workout';
-            result.sequenceLabel = classification.noLineClear ? 'No-line-clear placement order' : 'Placement order with earlier line clear';
-          }
-          const title = nextKey === 'no-clear' ? 'No line clear'
-            : nextKey === 'with-clear' ? 'With line clear' : 'Solutions';
-          if (!groups.has(nextKey)) groups.set(nextKey, {key:nextKey, title, results:[]});
-          groups.get(nextKey).results.push(result);
+      const nextKey = classification.noLineClear ? 'no-clear' : 'with-clear';
+      for (const result of results) {
+        if (result._pathGroupKey !== nextKey) changed = true;
+        result._pathGroupKey = nextKey;
+        if (classification.steps?.length && classification.steps.at(-1)?.allClear) {
+          result.animationFrames = classification.steps;
+          result.engine = 'tetris-workout';
+          result.sequenceLabel = classification.noLineClear ? 'No-line-clear placement order' : 'Placement order with earlier line clear';
         }
-        const order = ['no-clear','with-clear'];
-        data.sections = [...groups.values()].sort((a,b) => {
-          const ai = order.indexOf(a.key), bi = order.indexOf(b.key);
-          return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
-        });
-        data.results = data.sections.flatMap(group => group.results);
-        data.total = data.results.length;
       }
       return changed;
     }
 
+    function storePathClassification(code, noLineClear, signature, steps) {
+      if (!code || typeof noLineClear !== 'boolean' || !steps?.length || !steps.at(-1)?.allClear) return false;
+      const previous = state.pathClassificationByCode.get(code);
+      if (previous && previous.noLineClear === noLineClear && previous.steps?.length && previous.steps.at(-1)?.allClear) return false;
+      const classification = {noLineClear, signature:signature || '', steps};
+      state.pathClassificationByCode.set(code, classification);
+      if (classification.signature) state.pathClassificationBySignature.set(classification.signature, classification);
+      applyPathOrderClassification(code, classification);
+      return true;
+    }
+
+    function getCachedPathClassification(targetCode) {
+      const direct = state.pathClassificationByCode.get(targetCode);
+      if (direct) return direct;
+      const signature = staticPlacementSignature(targetCode);
+      const shared = signature ? state.pathClassificationBySignature.get(signature) : null;
+      if (shared) state.pathClassificationByCode.set(targetCode, shared);
+      return shared || null;
+    }
+
+    async function ensurePathClassificationForLayout(targetCode) {
+      const cached = getCachedPathClassification(targetCode);
+      if (cached) return cached;
+      const signature = staticPlacementSignature(targetCode);
+      const requestKey = signature || targetCode;
+      const pending = state.pathClassificationPromises.get(requestKey);
+      if (pending) return pending;
+
+      const task = (async () => {
+        const replay = analyzeSolutionFumen(targetCode);
+        if (!replay.ok || !replay.perfectClear) {
+          throw new Error(!replay.ok ? `Target Fumen replay failed: ${replay.reason}` : 'Target Fumen does not finish on a Perfect Clear.');
+        }
+        const layout = extractTargetLayoutForTetrisWorkout(targetCode);
+        layout.pathClassificationOnly = true;
+        layout.deferPathClassification = false;
+        const accepted = await api('/api/workout/start', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            layouts:[layout], kinds:[], budgetMs:100000, nodeLimit:100000,
+            queueCheckConfig:state.activeQueueCheckConfig
+          })
+        });
+        const jobId = accepted.jobId;
+        if (!jobId) throw new Error('Backend did not return a job ID for this layout check.');
+        let offset = 0;
+        let finalStatus = null;
+        while (true) {
+          const status = await api(`/api/workout/status?jobId=${encodeURIComponent(jobId)}&resultOffset=${offset}`);
+          for (const message of status.results || []) {
+            if (message.kind !== 'pathClass' || typeof message.noLineClear !== 'boolean') continue;
+            const steps = convertTetrisWorkoutFrames(message.steps || []);
+            storePathClassification(message.code || targetCode, message.noLineClear, message.signature || layout.signature, steps);
+          }
+          offset = Number(status.nextResultOffset ?? (offset + (status.results || []).length));
+          if (status.done && offset >= Number(status.resultCount || 0)) {
+            finalStatus = status;
+            break;
+          }
+          const summary = $('variantModalSummary');
+          if (summary && !$('variantsModal').classList.contains('hidden')) summary.textContent = `Checking this layout · ${Number(status.nodes || 0).toLocaleString()} search states`;
+          await new Promise(resolve => setTimeout(resolve, 160));
+        }
+        const classification = getCachedPathClassification(targetCode);
+        if (!classification && (finalStatus?.incomplete || finalStatus?.timedOut)) {
+          throw new Error('The layout check reached its search limit before a conclusive queue-compatible order was found.');
+        }
+        return classification || null;
+      })();
+      state.pathClassificationPromises.set(requestKey, task);
+      try { return await task; }
+      finally { state.pathClassificationPromises.delete(requestKey); }
+    }
+
+    function syncLiveSearchHoverState() {
+      const evaluation = state.evaluationStatus || {};
+      const kindRunning = Object.values(evaluation.kindStatus || {}).some(status => ['queued','running'].includes(status));
+      const live = !!state.busy || ['running','finalizing'].includes(evaluation.status)
+        || kindRunning || evaluation.pathClassificationStatus === 'running';
+      $('resultsModal').classList.toggle('live-search-refreshing', live);
+    }
+
     function refreshPathSearchProgress() {
+      syncLiveSearchHoverState();
       const data = state.specialParsed[state.kind] || state.parsed[state.kind];
       if (!data || !state.evaluationStatus) return;
       const pathStatus = state.evaluationStatus.pathClassificationStatus;
       const processed = Number(state.pathClassificationByCode?.size || 0);
       const total = Number(state.evaluationStatus.pathClassTotal || state.evaluationStatus.totalCandidates || 0);
       const pathSuffix = pathStatus === 'running'
-        ? ` · queue-permutation grouping ${processed.toLocaleString()} / ${total.toLocaleString()}`
+        ? ` · queue-compatible order check ${processed.toLocaleString()} / ${total.toLocaleString()}`
         : pathStatus === 'partial'
-          ? ` · queue-permutation grouping partial (${processed.toLocaleString()} / ${total.toLocaleString()})`
+          ? ` · queue-compatible order check partial (${processed.toLocaleString()} / ${total.toLocaleString()})`
           : pathStatus === 'complete'
-            ? ' · queue-permutation grouping complete'
-            : '';
+            ? ' · queue-compatible order check complete'
+            : pathStatus === 'deferred'
+              ? ' · queue-compatible variants load when a card is opened'
+              : '';
 
       if (state.specialParsed[state.kind]) {
         const running = ['queued','running'].includes(state.evaluationStatus.kindStatus?.[state.kind]);
@@ -2428,7 +2694,7 @@
           const orders = Number(state.evaluationStatus.checkedOrdersByKind?.[state.kind] || 0);
           $('resultSubheading').textContent = `${data.results.length.toLocaleString()} verified reachable placement orders · checking ${Number(state.evaluationStatus.processedByKind?.[state.kind] || 0).toLocaleString()} / ${Number(state.evaluationStatus.totalCandidates || 0).toLocaleString()} candidates · ${orders.toLocaleString()} search states${pathSuffix}`;
         } else if (pathSuffix) {
-          const existing = $('resultSubheading').textContent.replace(/ · queue-permutation grouping .*$/, '');
+          const existing = $('resultSubheading').textContent.replace(/ · queue-(?:permutation grouping|compatible variants|compatible order check).*$/, '');
           $('resultSubheading').textContent = `${existing}${pathSuffix}`;
         }
       } else {
@@ -3181,12 +3447,19 @@
 
     function beginPreviewRefresh() {
       const saved = new Map();
+      const persistentVariantPreviews = [];
       for (const preview of state.solutionPreviews || []) {
         if (!preview.key) continue;
+        if (String(preview.key).startsWith('variant:')) {
+          // A result-list refresh must not detach previews currently displayed
+          // in the independent layout-variants modal.
+          persistentVariantPreviews.push(preview);
+          continue;
+        }
         saved.set(preview.key, {index:preview.index, playing:preview.playing});
       }
       state.previewStateCache = saved;
-      state.solutionPreviews = [];
+      state.solutionPreviews = persistentVariantPreviews;
     }
 
     function savedPreviewState(key, pageCount) {
@@ -3232,8 +3505,10 @@
       const variantsByOrder = new Map();
       const add = (category, result, previewMode, codeOverride='') => {
         const code = codeOverride || resultLayoutCode(result);
-        const candidateSignature = staticPlacementSignature(code || targetCode);
-        if (signature && candidateSignature && candidateSignature !== signature) return;
+        if (signature && code && code !== targetCode) {
+          const candidateSignature = staticPlacementSignature(code);
+          if (candidateSignature && candidateSignature !== signature) return;
+        }
         if (category === 'Path' && !resultHasVerifiedPerfectClear(result)) return;
         const frames = previewMode === 'workout' ? result.animationFrames : null;
         const orderKey = frames?.length ? workoutPlacementOrderKey(frames) : fumenPlacementOrderKey(code);
@@ -3289,24 +3564,21 @@
 
     function closeLayoutVariants() {
       $('variantsModal').classList.add('hidden');
+      state.variantModalData = null;
+      state.variantModalTargetCode = null;
       state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
     }
 
-    function openLayoutVariants(result) {
-      const variants = collectLayoutVariants(result);
-      const targetCode = resultLayoutCode(result);
-      const categories = [...new Set(variants.flatMap(variant => variant.categories))];
-      const categoryCounts = categories.map(category => `${category} ${variants.filter(variant => variant.categories.includes(category)).length}`);
-      const cappedCategories = [...new Set(variants.filter(variant => variant.variantLimitReached).flatMap(variant => variant.categories.filter(category => ['B2B','Combo','Quad End'].includes(category))))];
-      $('variantModalTitle').textContent = 'Layout variants';
-      $('variantModalSummary').textContent = `${variants.length.toLocaleString()} distinct placement order${variants.length === 1 ? '' : 's'} · ${categoryCounts.join(' / ') || 'Path'}`;
-      $('variantModalNote').textContent = cappedCategories.length
-        ? `Variant cap reached for ${cappedCategories.join(', ')} (32 retained for that filter); more orders may exist. Available variants include Minimal/Unique Path results and the queue-compatible PathClass witness.`
-        : 'Distinct placement orders returned for this target layout across Path, B2B, Combo, Quad End, and the queue-compatible PathClass witness. Path entries come from the Minimal/Unique results returned by the main Path search.';
+    const VARIANT_PAGE_SIZE = 24;
+
+    function renderVariantModalPage() {
+      const modal = state.variantModalData;
+      if (!modal) return;
       const grid = $('variantModalGrid');
-      grid.replaceChildren();
-      state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
-      variants.forEach((variant, index) => {
+      const start = modal.rendered;
+      const end = Math.min(modal.variants.length, start + VARIANT_PAGE_SIZE);
+      for (let index=start; index<end; index++) {
+        const variant = modal.variants[index];
         const entry = document.createElement('article');
         entry.className = 'variant-entry';
         const header = document.createElement('div');
@@ -3319,16 +3591,16 @@
         title.textContent = variant.orderLabel || `Variant ${index + 1}`;
         header.append(kind,title);
         entry.append(header);
-        const previewKey = `variant:${targetCode}:${variant.categories.join('+')}:${index}:${variant.orderLabel}`;
+        const previewKey = `variant:${modal.targetCode}:${variant.categories.join('+')}:${index}:${variant.orderLabel}`;
         const preview = variant.previewMode === 'workout' && variant.frames?.length
-          ? renderTetrisWorkoutBoard(variant.frames, targetCode, previewKey)
-          : renderSolutionBoard(variant.code || targetCode, previewKey);
+          ? renderTetrisWorkoutBoard(variant.frames, modal.targetCode, previewKey)
+          : renderSolutionBoard(variant.code || modal.targetCode, previewKey);
         entry.append(preview);
         const links = document.createElement('div');
         links.className = 'variant-entry-links';
-        let fumenCode = variant.code || targetCode;
+        let fumenCode = variant.code || modal.targetCode;
         if (variant.previewMode === 'workout' && variant.frames?.length) {
-          try { fumenCode = buildTetrisWorkoutFumen(variant.frames, targetCode) || fumenCode; } catch (_) {}
+          try { fumenCode = buildTetrisWorkoutFumen(variant.frames, modal.targetCode) || fumenCode; } catch (_) {}
         }
         if (fumenCode) {
           const jp = document.createElement('a'); jp.href = fumenViewerUrl(fumenCode); jp.target = '_blank'; jp.rel = 'noopener'; jp.textContent = 'Open Fumen (JP)';
@@ -3337,15 +3609,58 @@
         } else links.textContent = 'Fumen unavailable';
         entry.append(links);
         grid.append(entry);
-      });
-      $('variantsModal').classList.remove('hidden');
+      }
+      modal.rendered = end;
+      const load = $('loadMoreVariantsButton');
+      load.classList.toggle('hidden', modal.rendered >= modal.variants.length);
+      load.textContent = `Load ${Math.min(VARIANT_PAGE_SIZE, modal.variants.length - modal.rendered).toLocaleString()} more variants`;
+      $('variantModalSummary').textContent = `${modal.variants.length.toLocaleString()} distinct placement order${modal.variants.length === 1 ? '' : 's'} · showing ${modal.rendered.toLocaleString()}`;
       startSolutionPreviewAnimation();
     }
 
+    async function openLayoutVariants(result) {
+      const targetCode = resultLayoutCode(result);
+      if (!targetCode) return;
+      state.variantModalTargetCode = targetCode;
+      if (!getCachedPathClassification(targetCode)) {
+        state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
+        $('variantModalTitle').textContent = 'Layout variants';
+        $('variantModalSummary').textContent = "Checking this layout's queue-compatible order…";
+        $('variantModalNote').textContent = 'Only this target layout is being checked now. Other layouts are untouched until their cards are opened.';
+        $('variantModalGrid').replaceChildren();
+        $('loadMoreVariantsButton').classList.add('hidden');
+        $('variantsModal').classList.remove('hidden');
+        try {
+          await ensurePathClassificationForLayout(targetCode);
+        } catch (error) {
+          if ($('variantsModal').classList.contains('hidden')) return;
+          $('variantModalNote').textContent = `On-demand queue check could not complete: ${error.message || error}. The variants found by the selected extended searches are still available.`;
+        }
+        if ($('variantsModal').classList.contains('hidden') || state.variantModalTargetCode !== targetCode) return;
+      }
+      if (state.variantModalTargetCode !== targetCode) return;
+      const variants = collectLayoutVariants(result);
+      const categories = [...new Set(variants.flatMap(variant => variant.categories))];
+      const categoryCounts = categories.map(category => `${category} ${variants.filter(variant => variant.categories.includes(category)).length}`);
+      const cappedCategories = [...new Set(variants.filter(variant => variant.variantLimitReached).flatMap(variant => variant.categories.filter(category => ['B2B','Combo','Quad End'].includes(category))))];
+      $('variantModalTitle').textContent = 'Layout variants';
+      $('variantModalNote').textContent = cappedCategories.length
+        ? `Variant cap reached for ${cappedCategories.join(', ')} (32 retained for that filter); more orders may exist. Variants are rendered in batches to keep the modal responsive.`
+        : 'Distinct placement orders returned for this target layout across Path, B2B, Combo, Quad End, and the queue-compatible PathClass witness. Variants are rendered in batches to keep the modal responsive.';
+      const grid = $('variantModalGrid');
+      grid.replaceChildren();
+      state.solutionPreviews = state.solutionPreviews.filter(preview => !String(preview.key || '').startsWith('variant:'));
+      state.variantModalData = {variants, targetCode, rendered:0};
+      $('variantModalSummary').textContent = `${variants.length.toLocaleString()} distinct placement order${variants.length === 1 ? '' : 's'} · ${categoryCounts.join(' / ') || 'Path'}`;
+      $('variantsModal').classList.remove('hidden');
+      renderVariantModalPage();
+    }
+
     function renderPathResults() {
-      if (!$('variantsModal').classList.contains('hidden')) closeLayoutVariants();
+      syncLiveSearchHoverState();
+      if (!$('variantsModal').classList.contains('hidden') && !state.variantModalTargetCode) closeLayoutVariants();
       beginPreviewRefresh();
-      const data = state.specialParsed[state.kind] || state.parsed[state.kind];
+      const data = state.specialParsed[state.kind] ? finalizeSpecialParsed(state.kind) : state.parsed[state.kind];
       const grid = $('solutionGrid');
       grid.replaceChildren();
       if (!data) {
@@ -3393,15 +3708,19 @@
       const specialSearch = !!state.specialParsed[state.kind];
       const isMainPathSearch = !specialSearch && ['minimal','unique'].includes(state.kind);
       let rejectedPathCount = 0;
-      const sectionsForDisplay = data.sections.map(group => {
-        if (!isMainPathSearch) return group;
-        const verified = group.results.filter(result => {
-          const ok = resultHasVerifiedPerfectClear(result);
-          if (!ok) rejectedPathCount++;
-          return ok;
-        });
-        return {...group, results:verified};
-      });
+      let sectionsForDisplay;
+      if (isMainPathSearch) {
+        const groups = new Map();
+        for (const result of data.results || []) {
+          const key = result._pathGroupKey || 'solutions';
+          const title = key === 'no-clear' ? 'No line clear' : key === 'with-clear' ? 'With line clear' : 'Solutions';
+          if (!groups.has(key)) groups.set(key, {key, title, results:[]});
+          if (resultHasVerifiedPerfectClear(result)) groups.get(key).results.push(result);
+          else rejectedPathCount++;
+        }
+        const order = ['no-clear','with-clear','solutions'];
+        sectionsForDisplay = [...groups.values()].sort((a,b) => order.indexOf(a.key) - order.indexOf(b.key));
+      } else sectionsForDisplay = data.sections;
       const displayedResults = sectionsForDisplay.flatMap(group => group.results);
       const displayedResultCount = displayedResults.length;
       const noClear = sectionsForDisplay.find(group => group.key === 'no-clear');
@@ -3416,7 +3735,7 @@
           <div class="metric"><div class="metric-value">${data.results.length.toLocaleString()}</div><div class="metric-label">Reachable placement orders</div></div>
           <div class="metric"><div class="metric-value">${processed.toLocaleString()} / ${total.toLocaleString()}</div><div class="metric-label">Target layouts finished</div></div>
           <div class="metric"><div class="metric-value">${checked.toLocaleString()}</div><div class="metric-label">Search states (all selected filters)</div></div>
-          <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Second-layer time</div></div>`;
+          <div class="metric"><div class="metric-value">${elapsed.toFixed(1)}s</div><div class="metric-label">Extended search time</div></div>`;
       } else {
         $('resultMetrics').innerHTML = `
           <div class="metric"><div class="metric-value">${displayedResultCount.toLocaleString()}</div><div class="metric-label">${state.kind} PC-verified solutions</div></div>
@@ -3437,7 +3756,7 @@
           ? `Search failed${searchError ? `: ${searchError}` : ''}`
           : data.results.length === 0 && !running && !partial && kindStatus === 'complete'
             ? 'Search complete · no reachable placement order matched the fully explored target layouts.'
-            : `${data.results.length.toLocaleString()} verified target layout${data.results.length === 1 ? '' : 's'} · ${data.results.reduce((sum,result) => sum + (result.layoutVariantCount || 1), 0).toLocaleString()} retained placement-order variant${data.results.reduce((sum,result) => sum + (result.layoutVariantCount || 1), 0) === 1 ? '' : 's'}${running ? ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished · ${orders.toLocaleString()} search states across selected filters` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished`}${partial ? ' · partial search; unresolved targets remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
+            : `${data.results.length.toLocaleString()} verified target layout${data.results.length === 1 ? '' : 's'} · ${data.results.reduce((sum,result) => sum + (result.layoutVariantCount || 1), 0).toLocaleString()} variants${running ? ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished · ${orders.toLocaleString()} search states across selected filters` : ` · ${processed.toLocaleString()} / ${total.toLocaleString()} overall target layouts finished`}${partial ? ' · partial search; unresolved targets remain' : ''}${searchError ? ` · ${searchError}` : ''}`;
       } else {
         $('resultSubheading').textContent = `${displayedResultCount.toLocaleString()} replay-verified PC results · percentages show the share of checked queues each solution covers; sorted highest first within each group`;
       }
@@ -3522,7 +3841,10 @@
           top.className = 'solution-top';
           const name = document.createElement('div');
           name.className = 'solution-name';
-          name.textContent = r.engine === 'tetris-workout' ? `${r.sequenceLabel || 'Placement order'}: ${(r.animationFrames || []).map(frame => frame.type).join(' → ')}` : (r.description || `Solution ${i+1}`);
+          const solutionName = r.engine === 'tetris-workout'
+            ? ((r.animationFrames || []).map(frame => frame.type).join(' → ') || r.description || '')
+            : (r.description || `Solution ${i+1}`);
+          name.textContent = String(solutionName).replace(/^Placement order:?\s*/i, '') || `Solution ${i+1}`;
           const stats = document.createElement('div');
           stats.className = 'solution-stats';
           const probability = document.createElement('div');
@@ -3538,7 +3860,7 @@
           const sequenceCount = document.createElement('div');
           sequenceCount.className = 'solution-count';
           sequenceCount.textContent = r.engine === 'tetris-workout'
-            ? `${r.layoutVariantCount > 1 ? `${r.layoutVariantCount} placement-order variants · ` : ''}${r.animationFrames?.length || 0} placements · movement path found`
+            ? `${r.layoutVariantCount > 1 ? `${r.layoutVariantCount} variants · ` : ''}${r.animationFrames?.length || 0} placements`
             : (r.count ? `${Number(r.count).toLocaleString()} / ${r.totalQueues != null ? Number(r.totalQueues).toLocaleString() : (data.inputSequences != null ? data.inputSequences.toLocaleString() : '—')} queues` : 'Coverage count unavailable');
           sequenceCount.title = r.engine === 'tetris-workout' ? 'One card represents this target layout; click it to inspect every retained placement-order variant.' : 'Successful queues / total queues checked (cov#)';
           stats.append(probability,coverageTrack,sequenceCount);
@@ -3549,29 +3871,25 @@
           article.append(top, r.animationFrames?.length ? renderTetrisWorkoutBoard(r.animationFrames, extractFumenCode(r.sourceCode || r.href), previewKey) : (r.overviewOnly ? renderStaticTargetBoard(extractFumenCode(r.href)) : renderSolutionBoard(extractFumenCode(r.href), previewKey)));
           const foot = document.createElement('div');
           foot.className = 'solution-foot';
-          const rank = document.createElement('span'); rank.textContent = `#${i+1}`;
-          if (r.sequence && r.engine !== 'tetris-workout') {
-            const order = document.createElement('span');
-            order.className = 'solution-count';
-            order.textContent = `${r.sequenceLabel || 'Queue'}: ${r.sequence}`;
-            foot.append(rank,order);
-          } else foot.append(rank);
+          const rank = document.createElement('span');
+          rank.className = 'solution-rank';
+          rank.textContent = `#${i+1}`;
+          foot.append(rank);
           let resultFumen = '';
           if (r.animationFrames?.length) {
             try { resultFumen = buildTetrisWorkoutFumen(r.animationFrames, r.sourceCode || r.href); }
             catch (error) { console.warn('Could not encode Tetris Workout path as Fumen:', error); }
           } else resultFumen = extractFumenCode(r.href) || '';
+          const footLinks = document.createElement('span');
+          footLinks.className = 'solution-foot-links';
           if (resultFumen) {
             const jpLink = document.createElement('a'); jpLink.href = fumenViewerUrl(resultFumen); jpLink.target = '_blank'; jpLink.rel = 'noopener'; jpLink.textContent = 'Open Fumen (JP)';
             const hdLink = document.createElement('a'); hdLink.href = `https://harddrop.com/fumen/#?${resultFumen}`; hdLink.target = '_blank'; hdLink.rel = 'noopener'; hdLink.textContent = 'Open in Harddrop';
-            foot.append(jpLink, document.createTextNode(' · '), hdLink);
+            footLinks.append(jpLink, hdLink);
           } else {
-            const unavailable = document.createElement('span'); unavailable.textContent = 'Fumen unavailable'; foot.append(unavailable);
+            const unavailable = document.createElement('span'); unavailable.textContent = 'Fumen unavailable'; footLinks.append(unavailable);
           }
-          const variantsHint = document.createElement('span');
-          variantsHint.className = 'solution-variant-hint';
-          variantsHint.textContent = 'View layout variants';
-          foot.append(variantsHint);
+          foot.append(footLinks);
           article.append(foot);
           const openVariants = () => openLayoutVariants(r);
           article.addEventListener('click', event => {
@@ -3604,11 +3922,13 @@
 
     // Queue and bag controls regenerate the pattern immediately.
     document.addEventListener('change', (event) => {
-      if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #holdInCurrentBag, #historyGrid input, #allSequenceInCurrentBag, #currentBagCount, #nextBagCount')) {
+      if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #holdInCurrentBag, #historyGrid input, #currentBagCount, #nextBagCount')) {
         if (syncingQuickQueue) return;
         const seq = getInputs().sequence;
         $('currentBagCount').max = String(seq.length);
-        if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
+        if (event.target.matches('#currentBagCount')) state.boundaryManuallySet = true;
+        else if (!state.boundaryManuallySet) $('currentBagCount').value = String(seq.length);
+        else $('currentBagCount').value = String(Math.min(seq.length, Math.max(0, Number($('currentBagCount').value || 0))));
         if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #historyGrid input')) syncQuickQueueFromControls();
         updatePattern();
         scheduleProbabilityUpdate();
@@ -3637,6 +3957,7 @@
     $('closeResultsButton').addEventListener('click', hideResultArea);
     $('resultsModal').addEventListener('click', event => { if (event.target === $('resultsModal')) hideResultArea(); });
     $('closeVariantsButton').addEventListener('click', closeLayoutVariants);
+    $('loadMoreVariantsButton').addEventListener('click', renderVariantModalPage);
     $('variantsModal').addEventListener('click', event => { if (event.target === $('variantsModal')) closeLayoutVariants(); });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') { closeLayoutVariants(); hideResultArea(); $('profileModal').classList.add('hidden'); }
@@ -3672,18 +3993,16 @@
       catch (err) { alert(err.message); }
     });
 
-    // Initialize bag-boundary display and restore local setup state.
-    $('allSequenceInCurrentBag').addEventListener('change', () => {
-      $('boundaryControl').classList.toggle('hidden', $('allSequenceInCurrentBag').checked);
-      const seq = getInputs().sequence;
-      if ($('allSequenceInCurrentBag').checked) $('currentBagCount').value = String(seq.length);
-      updatePattern();
-      scheduleProbabilityUpdate();
+    // The current-bag boundary is always visible. Until the user adjusts it,
+    // newly entered known pieces default to staying in the current bag.
+    $('currentBagCount').addEventListener('input', () => {
+      state.boundaryManuallySet = true;
+      $('currentBagCount').value = String(Math.max(0, Math.min(getInputs().sequence.length, Number($('currentBagCount').value || 0))));
+      updatePattern(); scheduleProbabilityUpdate();
     });
-    $('currentBagCount').addEventListener('input', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('nextBagCount').addEventListener('input', () => { updatePattern(); scheduleProbabilityUpdate(); });
-    $('currentBagCount').value = '5';
-    $('boundaryControl').classList.add('hidden');
+    $('currentBagCount').value = '0';
+    $('currentBagCount').max = '0';
     setEditorPaint('X', false);
     syncQuickQueueFromControls();
     updatePattern();
