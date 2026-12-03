@@ -376,22 +376,23 @@
           </div>
           <div class="card-body">
             <div class="queue-quick">
-              <div class="section-label"><label for="queueQuickInput">Quick piece input</label><span class="muted small">up to 14 characters</span></div>
-              <input class="field" id="queueQuickInput" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. iolts--j" maxlength="14">
+              <div class="section-label"><label for="queueQuickInput">Quick piece input</label><span class="muted small">up to 24 characters</span></div>
+              <input class="field" id="queueQuickInput" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. iolts--j" maxlength="24">
               <div class="notice error hidden" id="queueQuickError" style="margin-top:7px"></div>
             </div>
             <div class="section-label"><span title="Enter up to five visible queue pieces in draw order. Leave all blank to search unknown 7-bag sequences.">Visible Piece Queue</span><span class="muted small">1–5</span></div>
             <div class="piece-grid" id="queueGrid"></div>
-            <details id="extraPiecesDetails" open>
-              <summary title="Optional active piece and initial hold slot.">Current piece and hold</summary>
-              <div class="optional-grid" style="margin-top:11px">
+            <div id="extraPiecesDetails">
+              <div class="section-label" style="margin-top:11px"><span>Current piece and hold</span></div>
+              <div class="optional-grid">
                 <div class="piece-slot"><label for="currentPiece" title="The piece currently falling, before the visible queue.">Current piece</label><select id="currentPiece" class="field piece-select"></select></div>
                 <div class="piece-slot"><label for="holdPiece" title="The piece already in the hold slot when solving begins.">Hold piece</label><select id="holdPiece" class="field piece-select"></select></div>
               </div>
-              <div style="margin-top:10px">
+              <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
                 <label class="checkline"><input type="checkbox" id="holdInCurrentBag" checked><span title="Uncheck if the held piece came from an earlier 7-bag.">Count held piece in current bag</span></label>
+                <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
               </div>
-            </details>
+            </div>
 
             <div class="divider"></div>
             <div class="section-label"><span title="Mark pieces already drawn from the current 7-bag before the visible sequence.">Pieces already used from current bag</span><span class="muted small">Optional</span></div>
@@ -434,14 +435,13 @@
             <div class="search-constraints">
               <div class="search-constraints-title" title="Tetris Workout explores alternate reachable placement orders from each Unique Path result. It preserves the Perfect Clear endpoint and checks complete orders against known queue, bag and hold constraints.">Extended path checks ⓘ</div>
               <div class="search-constraints-options">
-                <label class="toggle-check"><input type="checkbox" id="searchB2B"><span>Preserve B2B</span></label>
-                <label class="toggle-check"><input type="checkbox" id="searchCombo"><span>Preserve combo</span></label>
-                <label class="toggle-check"><input type="checkbox" id="searchIQuad"><span>Quad End</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchB2B" checked><span>Preserve B2B</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchCombo" checked><span>Preserve combo</span></label>
+                <label class="toggle-check"><input type="checkbox" id="searchIQuad" checked><span>Quad End</span></label>
               </div>
             </div>
             <div class="row" style="margin-top:12px;gap:14px;flex-wrap:wrap">
-              <label class="checkline"><input type="checkbox" id="allowHold" checked><span>Allow hold</span></label>
-              <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
+              <div class="inline-control"><label for="dropMode">Drop</label><select class="field" id="dropMode" style="width:105px;font-size:12px"><option value="soft">Softdrop</option><option value="hard">Harddrop</option></select></div>
             </div>
             <details>
               <summary>Additional settings</summary>
@@ -774,43 +774,67 @@
     }
 
     function applyQuickQueueInput() {
-      const raw = $('queueQuickInput').value.replace(/\s+/g, '').toUpperCase();
-      const slots = raw.slice(0,7).padEnd(7, '-');
-      const historyText = raw.slice(7).replace(/-/g, '');
-      const historyPieces = [...historyText];
-      const historyValid = /^[IOTSZLJ]*$/.test(historyText) && new Set(historyPieces).size === historyPieces.length;
-      if (raw.length > 14 || !/^[IOTSZLJ-]{0,7}$/.test(raw.slice(0,7)) || !historyValid) {
-        $('queueQuickInput').setAttribute('aria-invalid', 'true');
-        $('queueQuickError').textContent = raw.length > 14
-          ? 'The quick input allows 7 queue positions plus up to 7 distinct bag-history pieces.'
-          : 'Use I, O, T, S, Z, L, J and “-” in the first 7 slots; after that, list each used bag piece once (for example: iolts--j).';
-        $('queueQuickError').classList.remove('hidden');
-        return false;
+      const rawOriginal = $('queueQuickInput').value.replace(/\s+/g, '').toUpperCase();
+      const raw = rawOriginal.replace(/[?!]/g, ''); // modifiers never consume a queue/history position
+      const sections = raw.split(',');
+      if (sections.length > 4) return quickQueueError('Use at most three commas to separate queue, current/hold, used pieces, and bag boundary.');
+      let queueText = '', currentHoldText = '', historyText = '', boundaryText = '';
+      if (sections.length === 1) {
+        const compact = sections[0];
+        queueText = compact.slice(0,5);
+        currentHoldText = compact.slice(5,7);
+        historyText = compact.slice(7).replace(/[?!]/g,'');
+        boundaryText = (compact.slice(7).match(/[0-7]{1,2}$/) || [''])[0];
+      } else {
+        queueText = sections[0] || '';
+        if (sections.length === 2) {
+          const second = sections[1] || '';
+          currentHoldText = second.slice(0,2);
+          const tail = second.slice(2);
+          const m = tail.match(/([0-7]{1,2})$/);
+          boundaryText = m ? m[1] : '';
+          historyText = m ? tail.slice(0,-m[1].length) : tail;
+        } else {
+          currentHoldText = sections[1] || '';
+          historyText = sections[2] || '';
+          boundaryText = sections[3] || '';
+        }
       }
+      const countHeld = !rawOriginal.includes('?');
+      const allowHold = !rawOriginal.includes('!');
+      if (sections.length === 1) {
+        const tail = raw.slice(7);
+        const m = tail.match(/([0-7]{1,2})$/);
+        boundaryText = m ? m[1] : '';
+        historyText = m ? tail.slice(0,-m[1].length) : tail;
+      }
+      if (!/^[IOTSZLJ-]{0,5}$/.test(queueText) || !/^[IOTSZLJ-]{0,2}$/.test(currentHoldText) || !/^[IOTSZLJ]*$/.test(historyText) || new Set(historyText).size !== historyText.length || !/^(?:[0-7]{0,2})$/.test(boundaryText)) {
+        return quickQueueError('Use up to 5 visible pieces, 2 current/hold slots, distinct used-piece letters, and optional boundary numbers 0–7. Use ? to exclude the held piece from the current bag and ! to disable hold.');
+      }
+      const slots = queueText.padEnd(5,'-') + currentHoldText.padEnd(2,'-');
+      const boundary = boundaryText ? Number(boundaryText[0]) : null;
+      const nextCount = boundaryText.length > 1 ? Number(boundaryText[1]) : null;
       syncingQuickQueue = true;
       try {
-        for (let i=0; i<5; i++) {
-          const select = $(`queue${i+1}`);
-          select.value = slots[i] === '-' ? '' : slots[i];
-          select.dispatchEvent(new Event('change', { bubbles:true }));
-        }
-        for (const [index,id] of [[5,'currentPiece'],[6,'holdPiece']]) {
-          const select = $(id);
-          select.value = slots[index] === '-' ? '' : slots[index];
-          select.dispatchEvent(new Event('change', { bubbles:true }));
-        }
-        for (const input of $('historyGrid').querySelectorAll('input')) {
-          input.checked = historyPieces.includes(input.value);
-        }
-      } finally {
-        syncingQuickQueue = false;
-      }
-      $('queueQuickError').classList.add('hidden');
-      $('queueQuickInput').removeAttribute('aria-invalid');
-      if (!state.boundaryManuallySet) setDefaultCurrentBagBoundary();
-      else syncBagBoundarySliderBounds();
+        for (let i=0;i<5;i++) { const el=$(`queue${i+1}`); el.value=slots[i]==='-'?'':slots[i]; el.dispatchEvent(new Event('change',{bubbles:true})); }
+        for (const [i,id] of [[5,'currentPiece'],[6,'holdPiece']]) { const el=$(id); el.value=slots[i]==='-'?'':slots[i]; el.dispatchEvent(new Event('change',{bubbles:true})); }
+        for (const el of $('historyGrid').querySelectorAll('input')) el.checked=historyText.includes(el.value);
+        $('holdInCurrentBag').checked=countHeld;
+        $('allowHold').checked=allowHold;
+        if (boundary !== null) { state.boundaryManuallySet=true; $('currentBagCount').value=String(Math.min(boundary, Number($('currentBagCount').max||0))); }
+        else if (!state.boundaryManuallySet) setDefaultCurrentBagBoundary();
+        if (nextCount !== null) $('nextBagCount').value=String(nextCount);
+      } finally { syncingQuickQueue=false; }
+      syncBagBoundarySliderBounds();
+      $('queueQuickError').classList.add('hidden'); $('queueQuickInput').removeAttribute('aria-invalid');
       updatePattern();
       return true;
+    }
+
+    function quickQueueError(message) {
+      $('queueQuickInput').setAttribute('aria-invalid','true');
+      $('queueQuickError').textContent=message; $('queueQuickError').classList.remove('hidden');
+      return false;
     }
 
     function clearQueueToDefaults() {
@@ -2133,6 +2157,7 @@
         if (message.kind === 'pathClass') {
           if (typeof message.noLineClear !== 'boolean' || !message.code) return false;
           const steps = convertTetrisWorkoutFrames(message.steps || []);
+          if ($('dropMode').value === 'hard' && steps.some(step => step.__twSpin && step.__twSpin !== 'none')) return false;
           const last = steps[steps.length - 1];
           // A boolean classification without its complete PC witness is not
           // sufficient to group Minimal/Unique results consistently.
@@ -2143,6 +2168,8 @@
           return storePathClassification(message.code, message.noLineClear, message.signature || '', steps);
         }
         const steps = convertTetrisWorkoutFrames(message.steps || []);
+        // Harddrop mode does not accept spin-based placements as valid results.
+        if ($('dropMode').value === 'hard' && steps.some(step => step.__twSpin && step.__twSpin !== 'none')) return false;
         const finalFrame = steps[steps.length - 1];
         if (!steps.length || !finalFrame?.allClear) {
           console.warn(`Ignored ${message.kind || 'Tetris Workout'} result without a final Perfect Clear frame:`, message.code);
@@ -4015,6 +4042,14 @@
       scheduleProbabilityUpdate();
     });
     $('queueQuickInput').addEventListener('input', () => { applyQuickQueueInput(); scheduleProbabilityUpdate(); });
+    $('queueQuickInput').addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); if (event.shiftKey) showResultArea(); else runSolver('path'); return; }
+      if (/^[0-9]$/.test(event.key) && !$('queueQuickInput').value.trim()) { event.preventDefault(); const height=Number(event.key); if (height>=1 && height<=20) { $('clearLines').value=String(height); $('clearLines').dispatchEvent(new Event('input',{bubbles:true})); $('clearLines').dispatchEvent(new Event('change',{bubbles:true})); } }
+    });
+    $('queueQuickInput').addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); if (event.shiftKey) showResultArea(); else runSolver('path'); return; }
+      if (/^[0-9]$/.test(event.key) && !$('queueQuickInput').value.trim()) { event.preventDefault(); const height=Number(event.key); if (height>=1 && height<=20) { $('clearLines').value=String(height); $('clearLines').dispatchEvent(new Event('input',{bubbles:true})); $('clearLines').dispatchEvent(new Event('change',{bubbles:true})); } }
+    });
     $('clearQueueButton').addEventListener('click', () => { clearQueueToDefaults(); scheduleProbabilityUpdate(); });
     for (const id of ['threads','treeDepth','allowHold','dropMode']) $(id).addEventListener('change', () => { updatePattern(); scheduleProbabilityUpdate(); });
     $('pathButton').addEventListener('click', () => { if (state.busy || state.targetSearchJobId || state.evaluationKinds.some(kind => ['queued','running'].includes(state.evaluationStatus?.kindStatus?.[kind] || ''))) abortCurrentSearch(); else runSolver('path'); });
