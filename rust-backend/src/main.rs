@@ -255,6 +255,7 @@ async fn main() {
         .route("/api/config", get(config))
         .route("/api/logs", get(backend_logs))
         .route("/api/profiles", get(profiles_get).post(profiles_save))
+        .route("/api/vision-calibration", get(vision_calibration_get).post(vision_calibration_save))
         .route("/api/setup", post(setup))
         .route("/api/run", post(run_solver))
         .route("/api/cancel", post(cancel_run))
@@ -335,6 +336,53 @@ async fn setup(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+
+async fn vision_calibration_get(State(state): State<AppState>) -> impl IntoResponse {
+    let path = state.profiles_root.join("vision-calibration.json");
+    match tokio::fs::read(&path).await {
+        Ok(bytes) if bytes.len() <= 64 * 1024 => (StatusCode::OK, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], bytes).into_response(),
+        Ok(_) => (StatusCode::PAYLOAD_TOO_LARGE, "Vision calibration file exceeds 64 KB.").into_response(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (StatusCode::OK, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], br#"{"version":1,"colorMap":[],"tolerance":72}"#.to_vec()).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+async fn vision_calibration_save(State(state): State<AppState>, body: Bytes) -> impl IntoResponse {
+    if body.len() > 64 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"error":"Vision calibration is limited to 64 KB."}))).into_response();
+    }
+    let value: Value = match serde_json::from_slice::<Value>(&body) {
+        Ok(value) if value.is_object() => value,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"error":"Invalid vision calibration JSON."}))).into_response(),
+    };
+    if value.get("version").and_then(Value::as_u64) != Some(1)
+        || !value.get("colorMap").map(Value::is_array).unwrap_or(false)
+    {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error":"Unsupported vision calibration format."}))).into_response();
+    }
+    let path = state.profiles_root.join("vision-calibration.json");
+    let temp = state.profiles_root.join("vision-calibration.json.tmp");
+    let backup = state.profiles_root.join("vision-calibration.json.bak");
+    if let Err(error) = tokio::fs::write(&temp, body.to_vec()).await {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
+    }
+    let had_previous = tokio::fs::try_exists(&path).await.unwrap_or(false);
+    if had_previous {
+        let _ = tokio::fs::remove_file(&backup).await;
+        if let Err(error) = tokio::fs::rename(&path, &backup).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
+        }
+    }
+    if let Err(error) = tokio::fs::rename(&temp, &path).await {
+        if had_previous { let _ = tokio::fs::rename(&backup, &path).await; }
+        let _ = tokio::fs::remove_file(&temp).await;
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":error.to_string()}))).into_response();
+    }
+    if had_previous { let _ = tokio::fs::remove_file(&backup).await; }
+    (StatusCode::OK, Json(json!({"saved":true,"path":path.to_string_lossy()}))).into_response()
+}
+
 async fn profiles_get(State(state): State<AppState>) -> impl IntoResponse {
     match tokio::fs::read(&state.profiles_file).await {
         Ok(bytes) if bytes.len() <= 1024 * 1024 => (StatusCode::OK, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], bytes).into_response(),
@@ -348,7 +396,7 @@ async fn profiles_save(State(state): State<AppState>, body: Bytes) -> impl IntoR
     if body.len() > 1024 * 1024 {
         return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"error":"Board profiles are limited to 1 MB."}))).into_response();
     }
-    let value: Value = match serde_json::from_slice(&body) {
+    let value: Value = match serde_json::from_slice::<Value>(&body) {
         Ok(value) => value,
         Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error":"Invalid board-profiles JSON."}))).into_response(),
     };
