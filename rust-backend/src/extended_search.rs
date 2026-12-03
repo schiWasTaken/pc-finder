@@ -559,6 +559,18 @@ fn detect_spin(board: &Board, piece: u8, rot: u8, x: i32, y: i32, tst_kick: bool
     t_spin
 }
 
+// All-spin immobility is a property of the final lock position, not of the
+// input that happened to reach it. A rotation followed by a slide or soft
+// drop resets the last-action T-spin marker, but it must not erase an
+// immobility-based All-Spin. Full T-spins still require the final action to
+// have been the qualifying rotation (movement operations clear that marker).
+#[inline]
+fn classify_lock_spin(board: &Board, piece: u8, rot: u8, x: i32, y: i32, last_action_spin: Spin) -> Spin {
+    if last_action_spin == Spin::Full { return Spin::Full; }
+    if is_immobile(board, piece, rot, x, y) { return Spin::Mini; }
+    last_action_spin
+}
+
 fn kicks(piece: u8, from: u8, to: u8) -> &'static [(i32, i32)] {
     // The origin test is added by try_rotate before these offsets.
     const K01: &[(i32,i32)] = &[(-1,0),(-1,-1),(0,2),(-1,2)];
@@ -694,6 +706,7 @@ fn record_placement(
 ) {
     if board.fits(piece, rot, x, y + 1) { return; }
     let Some(index) = state_index(x, y, rot) else { return; };
+    let spin = classify_lock_spin(board, piece, rot, x, y, spin);
     let bit = 1u8 << spin.code();
     if recorded[index] & bit != 0 { return; }
     recorded[index] |= bit;
@@ -728,6 +741,20 @@ fn get_reachability(board: &Board, piece: u8, shared: &SharedCaches) -> Arc<Reac
 
 fn difficult_clear(lines: usize, spin: Spin) -> bool { lines > 0 && (lines == 4 || spin.is_spin()) }
 
+// TETR.IO grants B2B credit for an All Clear regardless of whether its final
+// line clear is otherwise difficult. Keep this separate from difficult_clear:
+// Combo ranking and ordinary clear classification must not treat every PC as
+// a spin/quad, but a PC must preserve and advance the B2B chain.
+#[inline]
+fn b2b_qualifying_clear(lines: usize, spin: Spin, all_clear: bool) -> bool {
+    lines > 0 && (difficult_clear(lines, spin) || all_clear)
+}
+
+#[inline]
+fn b2b_chain_survives_clear(lines: usize, spin: Spin, all_clear: bool) -> bool {
+    lines == 0 || b2b_qualifying_clear(lines, spin, all_clear)
+}
+
 // A candidate Quad End must finish its Unique target layout with an I-piece
 // clearing four lines. The caller also requires the resulting board to be empty.
 fn is_quad_end_step(piece_type: u8, lines: usize) -> bool {
@@ -735,8 +762,8 @@ fn is_quad_end_step(piece_type: u8, lines: usize) -> bool {
 }
 
 #[inline]
-fn is_b2b_pc_terminal(board_is_empty: bool, b2b_valid: bool, has_difficult: bool) -> bool {
-    board_is_empty && b2b_valid && has_difficult
+fn is_b2b_pc_terminal(board_is_empty: bool, b2b_valid: bool, has_b2b_credit: bool) -> bool {
+    board_is_empty && b2b_valid && has_b2b_credit
 }
 
 #[inline]
@@ -752,7 +779,7 @@ struct StateKey {
     remaining_mask: u16,
     prior_clear: bool,
     b2b_valid: bool,
-    has_difficult: bool,
+    has_b2b_credit: bool,
     combo_started: bool,
     combo_valid: bool,
     quad_terminal: Option<bool>,
@@ -781,7 +808,7 @@ struct OptionStep {
     origins: Vec<i16>,
     step: Step,
     b2b_valid: bool,
-    has_difficult: bool,
+    has_b2b_credit: bool,
     combo_started: bool,
     combo_valid: bool,
     score: i32,
@@ -950,7 +977,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         remaining_mask: u16,
         steps: &mut Vec<Step>,
         b2b_still_valid: bool,
-        has_difficult: bool,
+        has_b2b_credit: bool,
         combo_started: bool,
         combo_valid: bool,
         combo_order_code: u64,
@@ -975,7 +1002,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
             remaining_mask,
             prior_clear,
             b2b_valid: b2b_still_valid,
-            has_difficult,
+            has_b2b_credit,
             combo_started,
             combo_valid,
             quad_terminal,
@@ -1047,7 +1074,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
             }
             // B2B: retain the continuous difficult-clear requirement and the PC endpoint.
             if self.want_b2b && self.found.b2b.len() < B2B_LIMIT
-                && is_b2b_pc_terminal(current_board.is_empty(), b2b_still_valid, has_difficult) {
+                && is_b2b_pc_terminal(current_board.is_empty(), b2b_still_valid, has_b2b_credit) {
                 self.found.b2b.push(materialize_steps(steps));
             }
             // Combo: continuous line clears ending in the same PC.
@@ -1103,7 +1130,8 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 let lines = next_board.clear_lines();
                 let all_clear = next_board.is_empty();
                 let is_difficult = difficult_clear(lines, placement.spin);
-                let next_b2b_valid = b2b_still_valid && (lines == 0 || is_difficult);
+                let qualifies_for_b2b = b2b_qualifying_clear(lines, placement.spin, all_clear);
+                let next_b2b_valid = b2b_still_valid && b2b_chain_survives_clear(lines, placement.spin, all_clear);
                 let next_origins = update_origins(&origins, &full_rows);
                 let bottom_y = mapped.iter().map(|(_,y)| *y).max().unwrap_or(0);
                 let quad_finish = self.want_quad && remaining_mask == bit && is_quad_end_step(target_type, lines);
@@ -1132,7 +1160,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                     origins: next_origins,
                     step,
                     b2b_valid: next_b2b_valid,
-                    has_difficult: has_difficult || is_difficult,
+                    has_b2b_credit: has_b2b_credit || qualifies_for_b2b,
                     combo_started: next_combo_started,
                     combo_valid: next_combo_valid,
                     score,
@@ -1154,7 +1182,7 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 remaining_mask & !(1 << option.index),
                 steps,
                 option.b2b_valid,
-                option.has_difficult,
+                option.has_b2b_credit,
                 option.combo_started,
                 option.combo_valid,
                 next_combo_order_code,
@@ -1508,6 +1536,22 @@ mod tests {
     }
 
     #[test]
+    fn record_placement_keeps_allspin_after_softdrop_or_slide() {
+        let mut board = Board::new();
+        for (x, y) in [(4, 38), (7, 38), (5, 37), (6, 37)] {
+            board.rows[y] |= 1 << x;
+            board.cells[y * WIDTH + x] = 8;
+        }
+        let mut recorded = vec![0u8; STATE_COUNT];
+        let mut by_cells = HashMap::new();
+        // `Spin::None` is what movement/soft-drop operations leave behind.
+        // At lock, the immobile O placement must still be classified as Mini.
+        record_placement(&board, 4, 0, 4, 38, Spin::None, -1, -1, &mut recorded, &mut by_cells);
+        let placement = by_cells.values().flatten().next().expect("grounded placement should be recorded");
+        assert_eq!(placement.spin, Spin::Mini);
+    }
+
+    #[test]
     fn reported_l_inside_kick_fumen_is_reachable_with_srs_plus_softdrop_and_180() {
         // The board immediately before the L placement on page 3 of:
         // v115@9gC8EeE8DeF8CeG8DeC8Je1QYBA0AAAAvhDxhQBApA?AAAimQBAsAAAAplQTAJoo2AFjsRASYlRASYD5DuY8CAAAPP?AQIKvDll2TASIvBElC6CA
@@ -1570,6 +1614,43 @@ mod tests {
         assert!(!is_b2b_pc_terminal(false, true, true));
         assert!(!is_b2b_pc_terminal(true, false, true));
         assert!(!is_b2b_pc_terminal(true, true, false));
+    }
+
+    #[test]
+    fn allspin_immobility_is_classified_at_lock_even_after_a_non_rotation_input() {
+        let mut board = Board::new();
+        for (x, y) in [(4, 38), (7, 38), (5, 37), (6, 37)] {
+            board.rows[y] |= 1 << x;
+            board.cells[y * WIDTH + x] = 8;
+        }
+        assert!(board.fits(4, 0, 4, 38));
+        assert!(is_immobile(&board, 4, 0, 4, 38));
+        // Spin::None represents a final translation/drop after the rotation;
+        // the final immobile position is still an All-Spin Mini.
+        assert_eq!(classify_lock_spin(&board, 4, 0, 4, 38, Spin::None), Spin::Mini);
+        assert_eq!(classify_lock_spin(&board, 4, 0, 4, 38, Spin::Mini), Spin::Mini);
+    }
+
+    #[test]
+    fn all_clear_preserves_b2b_after_allspin_minis_even_for_a_normal_clear() {
+        // The reported sequence: two All-Spin Mini line clears followed by a
+        // Perfect Clear whose final line clear is not itself a spin or quad.
+        // TETR.IO still grants B2B credit for the All Clear.
+        let mut b2b_valid = true;
+        let mut has_b2b_credit = false;
+        for (lines, spin, all_clear) in [
+            (1usize, Spin::Mini, false),
+            (1usize, Spin::Mini, false),
+            (1usize, Spin::None, true),
+        ] {
+            let qualifies = b2b_qualifying_clear(lines, spin, all_clear);
+            b2b_valid &= b2b_chain_survives_clear(lines, spin, all_clear);
+            has_b2b_credit |= qualifies;
+        }
+        assert!(is_b2b_pc_terminal(true, b2b_valid, has_b2b_credit));
+        assert!(b2b_qualifying_clear(1, Spin::None, true));
+        assert!(!b2b_qualifying_clear(1, Spin::None, false));
+        assert!(!b2b_chain_survives_clear(1, Spin::None, false));
     }
 
     #[test]
