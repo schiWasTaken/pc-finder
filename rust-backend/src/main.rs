@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use directories::ProjectDirs;
+use directories::{BaseDirs, ProjectDirs};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -194,11 +194,20 @@ fn app_root() -> PathBuf {
 }
 
 fn profiles_root() -> PathBuf {
-    let path = ProjectDirs::from("org", "PCFinder", "PC Finder")
-        .map(|dirs| dirs.data_dir().to_path_buf())
+    // Keep persistent PC Finder data in a short, predictable directory:
+    // Windows: %APPDATA%\pcfinder\data
+    // Linux:   $XDG_DATA_HOME/pcfinder/data (or ~/.local/share/pcfinder/data)
+    // macOS:   ~/Library/Application Support/pcfinder/data
+    let path = BaseDirs::new()
+        .map(|dirs| dirs.data_dir().join("pcfinder").join("data"))
         .unwrap_or_else(|| app_root().join(".pcfinder-data"));
     let _ = std::fs::create_dir_all(&path);
     path
+}
+
+fn legacy_profiles_root() -> Option<PathBuf> {
+    ProjectDirs::from("org", "PCFinder", "PC Finder")
+        .map(|dirs| dirs.data_dir().to_path_buf())
 }
 
 fn work_root() -> PathBuf {
@@ -216,8 +225,17 @@ async fn main() {
     let profiles_file = profiles.join("board-profiles.json");
     // Migrate profiles saved by the Java wrapper on first Rust-backend launch.
     if !profiles_file.exists() {
-        let legacy_profiles = root.join("board-profiles.json");
-        if legacy_profiles.is_file() { let _ = std::fs::copy(legacy_profiles, &profiles_file); }
+        // Migrate the old per-app data location without deleting the original.
+        let legacy_profiles = legacy_profiles_root()
+            .map(|dir| dir.join("board-profiles.json"))
+            .filter(|path| path.is_file())
+            .or_else(|| {
+                let path = root.join("board-profiles.json");
+                path.is_file().then_some(path)
+            });
+        if let Some(legacy_profiles) = legacy_profiles {
+            let _ = std::fs::copy(legacy_profiles, &profiles_file);
+        }
     }
     let state = AppState {
         app_root: root,
