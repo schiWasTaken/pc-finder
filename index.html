@@ -731,6 +731,15 @@
       updateBagSliderAppearance(nextSlider, 'nextBagSliderWrap');
     }
 
+    function setDefaultCurrentBagBoundary() {
+      // A range input clamps .value to its current max immediately. Refresh
+      // the bounds before assigning the new default, otherwise a slider that
+      // was disabled at max=0 will silently keep the boundary at zero.
+      syncBagBoundarySliderBounds();
+      $('currentBagCount').value = String(getRawQueueSequence().length);
+      syncBagBoundarySliderBounds();
+    }
+
     function getInputs() {
       syncBagBoundarySliderBounds();
       const queueSlots = [];
@@ -798,9 +807,8 @@
       }
       $('queueQuickError').classList.add('hidden');
       $('queueQuickInput').removeAttribute('aria-invalid');
-      const seq = getRawQueueSequence();
-      if (!state.boundaryManuallySet) $('currentBagCount').value = String(seq.length);
-      syncBagBoundarySliderBounds();
+      if (!state.boundaryManuallySet) setDefaultCurrentBagBoundary();
+      else syncBagBoundarySliderBounds();
       updatePattern();
       return true;
     }
@@ -3989,9 +3997,14 @@
     document.addEventListener('change', (event) => {
       if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #holdInCurrentBag, #historyGrid input, #currentBagCount, #nextBagCount')) {
         if (syncingQuickQueue) return;
-        if (event.target.matches('#currentBagCount')) state.boundaryManuallySet = true;
-        else if (!state.boundaryManuallySet) $('currentBagCount').value = String(getRawQueueSequence().length);
-        syncBagBoundarySliderBounds();
+        if (event.target.matches('#currentBagCount')) {
+          state.boundaryManuallySet = true;
+          syncBagBoundarySliderBounds();
+        } else if (!state.boundaryManuallySet) {
+          setDefaultCurrentBagBoundary();
+        } else {
+          syncBagBoundarySliderBounds();
+        }
         if (event.target.matches('#queueGrid select, #currentPiece, #holdPiece, #historyGrid input')) syncQuickQueueFromControls();
         updatePattern();
         scheduleProbabilityUpdate();
@@ -4063,7 +4076,7 @@
       syncBagBoundarySliderBounds();
       updatePattern(); scheduleProbabilityUpdate();
     });
-    $('nextBagCount').addEventListener('input', () => { if (!state.boundaryManuallySet) $('currentBagCount').value = String(getRawQueueSequence().length); syncBagBoundarySliderBounds(); updatePattern(); scheduleProbabilityUpdate(); });
+    $('nextBagCount').addEventListener('input', () => { if (!state.boundaryManuallySet) setDefaultCurrentBagBoundary(); else syncBagBoundarySliderBounds(); updatePattern(); scheduleProbabilityUpdate(); });
     $('currentBagCount').value = '0';
     $('currentBagCount').max = '0';
     setEditorPaint('X', false);
