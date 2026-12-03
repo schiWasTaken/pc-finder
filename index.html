@@ -338,6 +338,7 @@
     .image-scan-calibration-tools input[type="color"] { width:42px; height:34px; padding:2px; }
     .image-scan-calibration-entry { display:flex; align-items:center; gap:8px; padding:5px 0; }
     .image-scan-calibration-entry .image-scan-swatch-color { flex:0 0 24px; }
+    #imageScanPreview { touch-action:none; }
     #imageScanPreview.vision-pick-mode { cursor:crosshair; outline:2px solid var(--accent); outline-offset:2px; }
     @media (max-width: 920px) { .controls-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .controls-grid > .card:first-child { grid-column:1 / -1; } }
     @media (max-width: 760px) { .app { padding:12px; } .topbar { padding:12px 14px; } .controls-grid { grid-template-columns:1fr; } .controls-grid > .card:first-child { grid-column:auto; } .result-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -575,7 +576,7 @@
         <div><div class="eyebrow">Screenshot computer vision</div><h2 id="imageScanModalTitle">Review detected board</h2></div>
         <button type="button" class="btn subtle" id="closeImageScanModal" aria-label="Close image scan preview">Close</button>
       </div>
-      <p>The overlay marks detected board minos and queue previews. Adjust the grid or color labels before applying. Detection uses local pixel colors and geometry only.</p>
+      <p>The overlay marks detected board minos and queue previews. Drag the board box handles to resize it, or drag inside the box to move it. HOLD and NEXT tetromino shapes also help estimate cell size. Detection uses local pixel colors and geometry only.</p>
       <div class="image-scan-preview-wrap"><canvas id="imageScanPreview"></canvas></div>
       <div class="image-scan-grid-controls">
         <label>Grid left (px)<input class="field" id="imageScanGridX" type="number" step="1"></label>
@@ -600,7 +601,7 @@
         <label>Hold piece (left of board)<select class="field" id="imageScanHold"></select></label>
         <div class="image-scan-queue" id="imageScanQueue"></div>
       </div>
-      <div class="image-scan-hint">No used-piece history or bag boundaries are inferred. Saved swatches now change detection confidence: close matches boost the assigned role, conflicting matches penalize or reject a candidate, and Ignore swatches suppress it. Color tolerance is the actual Lab color-distance radius: lower is stricter (fewer background hits, but more possible misses); higher is more forgiving. Preview block dimensions independently estimate mino size and help anchor the board grid.</div>
+      <div class="image-scan-hint">No used-piece history or bag boundaries are inferred. Saved swatches now change detection confidence: close matches boost the assigned role, conflicting matches penalize or reject a candidate, and Ignore swatches suppress it. Color tolerance is the actual Lab color-distance radius: lower is stricter (fewer background hits, but more possible misses); higher is more forgiving. The exact four-mino shapes detected in HOLD and NEXT are used as additional cell-size measurements and can refine the board grid. Drag the board box handles to override its bounds.</div>
       <div class="image-scan-actions">
         <button type="button" class="btn subtle" id="saveImageScanCalibration">Save color calibration</button>
         <div class="image-scan-actions-right"><button type="button" class="btn subtle" id="cancelImageScan">Cancel</button><button type="button" class="btn primary" id="applyImageScan">Apply to board and queue</button></div>
@@ -1949,6 +1950,7 @@
     let visionPickColorMode = false;
     let visionCalibrationLoaded = false;
     let visionOverrides = { current:null, hold:null, queue:[null,null,null,null,null] };
+    let visionBoxDrag = null;
 
     function visionRgbToHsv(rgb) {
       const r=rgb.r/255, g=rgb.g/255, b=rgb.b/255;
@@ -2092,9 +2094,20 @@
       return values.length?values[Math.floor(values.length/2)]:null;
     }
     function visionPreviewPitchMedian(hints) {
-      // Prefer HOLD because its cell size tracks the field more closely. If
-      // HOLD is empty, the queue estimate is only a weaker approximate scale.
-      return visionPreviewPitchMedianForSide(hints,'left')||visionPreviewPitchMedianForSide(hints,'right');
+      // Normalize both panels into estimated board-cell units. HOLD is usually
+      // rendered at approximately field scale; NEXT tiles are typically smaller
+      // (about 82%), so NEXT-only evidence is expanded before comparing it.
+      const hold=visionPreviewPitchMedianForSide(hints,'left');
+      const next=visionPreviewPitchMedianForSide(hints,'right');
+      if(hold&&next) {
+        const normalizedNext=next/.82;
+        const relativeGap=Math.abs(hold-normalizedNext)/Math.max(1,(hold+normalizedNext)*.5);
+        // If both agree, combine them. When they disagree substantially, trust
+        // HOLD rather than allowing an unrelated NEXT-side colored element to
+        // pull the entire 10x20 grid to the wrong scale.
+        return relativeGap<.20?(hold*1.35+normalizedNext*.85)/2.2:hold;
+      }
+      return hold|| (next?next/.82:null);
     }
     function visionGridCellEvidence(imageData,grid) {
       // Sample four points inside each cell instead of running the full board
@@ -2181,9 +2194,9 @@
         // prevent repeated preview/overlay lines from shifting the 10x20 frame.
         const centerPrior=.20+.80*Math.exp(-.5*Math.pow(centerError/1.55,2));
         const verticalCenterPrior=.08+.92*Math.exp(-.5*Math.pow(verticalError/.55,2));
-        const pitchPrior=previewPitch?(hasHoldPitch
-          ?(.08+.92*Math.exp(-.5*Math.pow((p-previewPitch)/(previewPitch*.075),2)))
-          :(.82+.18*Math.exp(-.5*Math.pow((p-previewPitch/.82)/(previewPitch*.30),2)))):1;
+        const pitchPrior=previewPitch
+          ?(.08+.92*Math.exp(-.5*Math.pow((p-previewPitch)/(previewPitch*(hasHoldPitch?.075:.12)),2)))
+          :1;
         const edgeAtX=(pos)=>Math.max(0,projectionAt(px,pos)-(projectionAt(px,pos-p*.22)+projectionAt(px,pos+p*.22))*.5);
         const edgeAtY=(pos)=>Math.max(0,projectionAt(py,pos)-(projectionAt(py,pos-p*.22)+projectionAt(py,pos+p*.22))*.5);
         const outerX=Math.min(1,edgeAtX(x)/Math.max(1,localX),edgeAtX(x+10*p)/Math.max(1,localX));
@@ -2501,10 +2514,10 @@
       // differences from image resizing and manual grid adjustment. Earlier
       // versions searched at only 0.28–0.60x board pitch, so full-size previews
       // were systematically missed.
-      const sizeRatios=[.92,.96,1,1.04,1.08];
+      const sizeRatios=[.88,.94,1,1.06,1.12];
       for(const region of regions) {
         const measuredPitch=visionPreviewPitchMedianForSide(scan.previewPitchHints,region.side);
-        const basePitch=measuredPitch||p;
+        const basePitch=measuredPitch||(region.side==='right'?p*.82:p);
         if(region.x1-region.x0<4*basePitch*.82)continue;
         for(const ratio of sizeRatios) {
           // HOLD and NEXT may use different UI scales. Use each panel's own
@@ -2609,7 +2622,63 @@
       scan.queuePieces=rows.slice(0,5).map(candidate=>candidate.piece);
       scan.previewCandidates=unique;
     }
-    function visionAnalyzeBoard() {
+    function visionRefineGridPitchFromPreviewShapes() {
+      const scan=visionScan;
+      if(!scan?.grid||!scan.previewCandidates?.length)return false;
+      const candidates=scan.previewCandidates.filter(candidate=>Number.isFinite(candidate.minoSize)&&candidate.minoSize>=6);
+      const hold=candidates.filter(candidate=>candidate.side==='left').sort((a,b)=>b.score-a.score)[0];
+      const queue=candidates.filter(candidate=>candidate.side==='right').sort((a,b)=>a.centerY-b.centerY||b.score-a.score);
+      // Collapse multiple search phases for the same NEXT slot, keeping the
+      // highest-scoring exact-shape match in each row.
+      const queueRows=[];
+      for(const candidate of queue) {
+        const previous=queueRows[queueRows.length-1];
+        if(!previous||candidate.centerY-previous.centerY>1.35*scan.grid.pitch)queueRows.push(candidate);
+        else if(candidate.score>previous.score)queueRows[queueRows.length-1]=candidate;
+      }
+      queueRows.splice(3);
+      // NEXT minos are smaller than HOLD/field minos in the standard TETR.IO
+      // layout. Normalize each independently matched tetromino into board units.
+      const normalizedNext=queueRows.map(candidate=>candidate.minoSize/.82);
+      const median=values=>{
+        const sorted=values.slice().sort((a,b)=>a-b);
+        if(!sorted.length)return null;
+        const mid=Math.floor(sorted.length/2);
+        return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])*.5;
+      };
+      let shapePitch=null;
+      if(hold) {
+        // HOLD is the stronger direct anchor. NEXT measurements corroborate it
+        // only when their normalized scale is reasonably close.
+        const supportingNext=normalizedNext.filter(value=>Math.abs(value-hold.minoSize)/hold.minoSize<.18);
+        shapePitch=supportingNext.length?hold.minoSize*.75+median(supportingNext)*.25:hold.minoSize;
+      } else shapePitch=median(normalizedNext);
+      if(!Number.isFinite(shapePitch))return false;
+      const measurements=(hold?1:0)+queueRows.length;
+      const current=scan.grid.pitch;
+      // An exact shape match is much stronger than an arbitrary color blob.
+      // Use it as the primary measurement, while retaining a small amount of
+      // the line/grid estimate to avoid letting one marginal preview dominate.
+      const confidence=hold?.72:(queueRows.length>=2?.72:.58);
+      const refined=current*(1-confidence)+shapePitch*confidence;
+      if(!Number.isFinite(refined)||Math.abs(refined-current)<.12)return false;
+      const maxPitch=Math.min(scan.imageData.width/10,scan.imageData.height/20);
+      const pitch=Math.max(6,Math.min(maxPitch,refined));
+      const centerX=scan.grid.x+5*current,centerY=scan.grid.y+10*current;
+      scan.grid.pitch=pitch;
+      scan.grid.x=Math.max(0,Math.min(scan.imageData.width-10*pitch,centerX-5*pitch));
+      scan.grid.y=Math.max(0,Math.min(scan.imageData.height-20*pitch,centerY-10*pitch));
+      scan.grid.previewPitch=shapePitch;
+      scan.grid.previewShapeMeasurements=measurements;
+      return true;
+    }
+    function visionSyncGridInputs() {
+      if(!visionScan?.grid)return;
+      $('imageScanGridX').value=String(Math.round(visionScan.grid.x));
+      $('imageScanGridY').value=String(Math.round(visionScan.grid.y));
+      $('imageScanPitch').value=String(visionScan.grid.pitch);
+    }
+    function visionAnalyzeBoard(refineFromPreviewShapes=false) {
       const scan=visionScan,grid=scan.grid;
       const features=[];
       for(let row=0;row<20;row++)for(let col=0;col<10;col++)features.push(visionCellFeature(scan.imageData,grid,row,col));
@@ -2617,12 +2686,26 @@
       scan.clusters=clustered.clusters;scan.saturationThreshold=clustered.threshold;scan.backgroundColor=clustered.background;scan.contrastThreshold=clustered.contrastThreshold;
       visionClassifyBoard();
       visionDetectQueuePieces();
+      if(refineFromPreviewShapes&&visionRefineGridPitchFromPreviewShapes()) {
+        // Re-sample the board with the preview-shape-derived pitch, then
+        // re-detect HOLD/NEXT at the refined scale. This feedback runs once
+        // during initial scan only; later manual adjustments remain authoritative.
+        visionSyncGridInputs();
+        const refinedFeatures=[];
+        for(let row=0;row<20;row++)for(let col=0;col<10;col++)refinedFeatures.push(visionCellFeature(scan.imageData,grid,row,col));
+        const refinedClusters=visionFindColorClusters(refinedFeatures);
+        scan.clusters=refinedClusters.clusters;scan.saturationThreshold=refinedClusters.threshold;scan.backgroundColor=refinedClusters.background;scan.contrastThreshold=refinedClusters.contrastThreshold;
+        visionClassifyBoard();
+        visionDetectQueuePieces();
+      }
       visionRenderPalette();visionRenderCustomPalette();visionRenderPieceControls();visionRenderPreview();
       const occupied=scan.cells.filter(c=>c.kind==='mino'&&PIECES.includes(c.role)).length;
       const confidence=grid.score<1.4?' · LOW GRID CONFIDENCE — adjust the grid overlay':' ';
       const previewPitch=visionPreviewPitchMedian(scan.previewPitchHints);
-      const scaleNote=previewPitch?` · preview minos ${previewPitch.toFixed(1)} px` : '';
-      $('imageScanSummary').textContent=`Grid ${Math.round(grid.x)}, ${Math.round(grid.y)} · ${grid.pitch.toFixed(1)} px per cell${scaleNote} · edge score ${grid.score.toFixed(2)}${confidence}. ${occupied} settled minos, current ${scan.currentPiece||'not found'}, hold ${scan.holdPiece||'not found'}, ${scan.queuePieces.length} queue pieces detected.`;
+      const shapeCount=grid.previewShapeMeasurements||0;
+      const scaleNote=previewPitch?` · preview estimate ${previewPitch.toFixed(1)} px` : '';
+      const shapeNote=shapeCount?` · refined from ${shapeCount} tetromino shape${shapeCount===1?'':'s'}`:'';
+      $('imageScanSummary').textContent=`Grid ${Math.round(grid.x)}, ${Math.round(grid.y)} · ${grid.pitch.toFixed(1)} px per cell${scaleNote}${shapeNote} · edge score ${grid.score.toFixed(2)}${confidence}. ${occupied} settled minos, current ${scan.currentPiece||'not found'}, hold ${scan.holdPiece||'not found'}, ${scan.queuePieces.length} queue pieces detected.`;
     }
     function visionRenderPalette() {
       const host=$('imageScanPalette');host.replaceChildren();
@@ -2707,7 +2790,7 @@
       for(let c=1;c<10;c++){ctx.beginPath();ctx.moveTo(g.x+c*p,g.y);ctx.lineTo(g.x+c*p,g.y+20*p);ctx.stroke();}
       for(let r=1;r<20;r++){ctx.beginPath();ctx.moveTo(g.x,g.y+r*p);ctx.lineTo(g.x+10*p,g.y+r*p);ctx.stroke();}
       ctx.font=`bold ${Math.max(8,p*.28)}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
-      for(const cell of scan.cells) {
+      if(!visionBoxDrag)for(const cell of scan.cells) {
         const x=g.x+cell.col*p,y=g.y+cell.row*p;
         const role=cell.kind==='active'?'active':cell.kind==='ghost'?'ghost':cell.role;
         const color=role==='ghost'?'#f2c477':role==='active'?'#fff':(PIECE_COLORS[role]||'#ff7d7d');
@@ -2716,7 +2799,7 @@
         ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,p*.045);ctx.setLineDash(role==='ghost'?[p*.12,p*.08]:[]);ctx.strokeRect(x+p*.08,y+p*.08,p*.84,p*.84);ctx.setLineDash([]);
         ctx.fillStyle=color;ctx.fillText(role==='active'?'CUR':role==='ghost'?'G':role,x+p*.5,y+p*.5);
       }
-      for(const cell of scan.activeCells||[]) {
+      if(!visionBoxDrag)for(const cell of scan.activeCells||[]) {
         // Active spawn cells can have negative board row indices, so their
         // overlay is positioned relative to the board origin and intentionally
         // remains visible above the grid rectangle.
@@ -2725,11 +2808,72 @@
         ctx.strokeStyle='#ffffff';ctx.lineWidth=Math.max(1,p*.06);ctx.strokeRect(x+p*.08,y+p*.08,p*.84,p*.84);
         ctx.fillStyle='#ffffff';ctx.font=`bold ${Math.max(8,p*.27)}px sans-serif`;ctx.fillText('CUR',x+p*.5,y+p*.5);
       }
-      for(const candidate of scan.previewCandidates||[]) {
+      if(!visionBoxDrag)for(const candidate of scan.previewCandidates||[]) {
         ctx.strokeStyle=candidate.side==='left'?'#ffd18a':'#8edfd1';ctx.lineWidth=Math.max(2,p*.06);ctx.strokeRect(candidate.x,candidate.y,candidate.w,candidate.h);
         ctx.fillStyle=candidate.side==='left'?'#ffd18a':'#8edfd1';ctx.font=`bold ${Math.max(10,p*.32)}px sans-serif`;ctx.fillText(`${candidate.side==='left'?'H':'Q'}:${candidate.piece}${candidate.colorPiece&&candidate.colorPiece!==candidate.piece?' / '+candidate.colorPiece:''}`,candidate.x+candidate.w/2,candidate.y-5);
       }
+      // Eight visible handles make the detected 10x20 board box directly
+      // resizable. The box always retains the playfield's 1:2 aspect ratio.
+      const x0=g.x,y0=g.y,x1=g.x+10*p,y1=g.y+20*p,xm=(x0+x1)*.5,ym=(y0+y1)*.5;
+      const handleSize=Math.max(8,Math.min(13,p*.20));
+      const handles=[[x0,y0,'nw'],[xm,y0,'n'],[x1,y0,'ne'],[x1,ym,'e'],[x1,y1,'se'],[xm,y1,'s'],[x0,y1,'sw'],[x0,ym,'w']];
+      ctx.save();ctx.lineWidth=Math.max(1.5,p*.035);ctx.fillStyle='#f7fffe';ctx.strokeStyle='#087e78';
+      for(const [hx,hy] of handles){ctx.fillRect(hx-handleSize/2,hy-handleSize/2,handleSize,handleSize);ctx.strokeRect(hx-handleSize/2,hy-handleSize/2,handleSize,handleSize);}
       ctx.restore();
+      ctx.restore();
+    }
+    function visionCanvasPoint(event) {
+      const canvas=$('imageScanPreview'),rect=canvas.getBoundingClientRect();
+      if(!rect.width||!rect.height)return null;
+      return {x:(event.clientX-rect.left)*canvas.width/rect.width,y:(event.clientY-rect.top)*canvas.height/rect.height};
+    }
+    function visionBoardHandles(grid) {
+      const x0=grid.x,y0=grid.y,x1=x0+10*grid.pitch,y1=y0+20*grid.pitch;
+      return [
+        {name:'nw',x:x0,y:y0},{name:'n',x:(x0+x1)/2,y:y0},{name:'ne',x:x1,y:y0},
+        {name:'e',x:x1,y:(y0+y1)/2},{name:'se',x:x1,y:y1},{name:'s',x:(x0+x1)/2,y:y1},
+        {name:'sw',x:x0,y:y1},{name:'w',x:x0,y:(y0+y1)/2}
+      ];
+    }
+    function visionHitBoardControl(point) {
+      if(!visionScan?.grid||!point)return null;
+      const grid=visionScan.grid,radius=Math.max(13,grid.pitch*.30);
+      for(const handle of visionBoardHandles(grid))if(Math.hypot(point.x-handle.x,point.y-handle.y)<=radius)return handle.name;
+      if(point.x>=grid.x&&point.x<=grid.x+10*grid.pitch&&point.y>=grid.y&&point.y<=grid.y+20*grid.pitch)return 'move';
+      return null;
+    }
+    function visionUpdateBoardBoxDrag(point) {
+      if(!visionBoxDrag||!visionScan||!point)return;
+      const {handle,origin,start}=visionBoxDrag,grid=visionScan.grid;
+      let x=origin.x,y=origin.y,pitch=origin.pitch;
+      if(handle==='move') {
+        x=origin.x+(point.x-start.x);y=origin.y+(point.y-start.y);
+      } else {
+        const right=origin.x+10*origin.pitch,bottom=origin.y+20*origin.pitch;
+        let pitchX=null,pitchY=null;
+        if(handle.includes('w'))pitchX=(right-point.x)/10;
+        else if(handle.includes('e'))pitchX=(point.x-origin.x)/10;
+        if(handle.includes('n'))pitchY=(bottom-point.y)/20;
+        else if(handle.includes('s'))pitchY=(point.y-origin.y)/20;
+        if(pitchX!==null&&pitchY!==null)pitch=(pitchX+pitchY)*.5;
+        else pitch=pitchX!==null?pitchX:pitchY;
+        const maxPitch=Math.min(visionScan.imageData.width/10,visionScan.imageData.height/20);
+        pitch=Math.max(6,Math.min(maxPitch,pitch||origin.pitch));
+        const centerX=origin.x+5*origin.pitch,centerY=origin.y+10*origin.pitch;
+        if(handle.includes('w'))x=right-10*pitch;
+        else if(handle.includes('e'))x=origin.x;
+        else x=centerX-5*pitch;
+        if(handle.includes('n'))y=bottom-20*pitch;
+        else if(handle.includes('s'))y=origin.y;
+        else y=centerY-10*pitch;
+      }
+      const maxPitch=Math.min(visionScan.imageData.width/10,visionScan.imageData.height/20);
+      pitch=Math.max(6,Math.min(maxPitch,pitch));
+      x=Math.max(0,Math.min(visionScan.imageData.width-10*pitch,x));
+      y=Math.max(0,Math.min(visionScan.imageData.height-20*pitch,y));
+      grid.x=x;grid.y=y;grid.pitch=pitch;
+      visionSyncGridInputs();
+      visionRenderPreview();
     }
     function visionOpenModal() {
       if(!visionScan)return;
@@ -2740,7 +2884,7 @@
       $('imageScanTolerance').value=String(visionCalibration.tolerance);
       visionRenderCustomPalette();
     }
-    function visionCloseModal() { $('imageScanModal').classList.add('hidden'); }
+    function visionCloseModal() { visionBoxDrag=null;visionPickColorMode=false;$('imageScanPreview').classList.remove('vision-pick-mode');$('imageScanPreview').style.cursor='default';$('imageScanModal').classList.add('hidden'); }
     async function visionHandlePastedImage(blob) {
       $('imageScanReviewButton').classList.add('hidden');
       setEditorStatus('Scanning pasted screenshot with local computer vision…');
@@ -2762,8 +2906,8 @@
         visionScan.grid.x=Math.max(0,Math.min(canvas.width-10*visionScan.grid.pitch,visionScan.grid.x));
         visionScan.grid.y=Math.max(0,Math.min(canvas.height-20*visionScan.grid.pitch,visionScan.grid.y));
         $('imageScanSummary').textContent='Grid detection confidence is low. Adjust the grid rectangle and cell size to fit the 10×20 playfield.';
-        visionAnalyzeBoard();
-      } else {visionScan.grid=grid;visionAnalyzeBoard();}
+        visionAnalyzeBoard(true);
+      } else {visionScan.grid=grid;visionAnalyzeBoard(true);}
       $('imageScanReviewButton').classList.remove('hidden');
       setEditorStatus('Screenshot scanned. Review the highlighted minos and piece detections before applying.');
       visionOpenModal();
@@ -2837,6 +2981,36 @@
       visionPickColorMode=true;$('imageScanPreview').classList.add('vision-pick-mode');
       $('imageScanPickHint').textContent='Click a pixel in the screenshot preview to sample its exact color.';
     });
+    $('imageScanPreview').addEventListener('pointerdown',event=>{
+      if(visionPickColorMode||!visionScan)return;
+      const point=visionCanvasPoint(event),handle=visionHitBoardControl(point);
+      if(!handle)return;
+      event.preventDefault();
+      const grid=visionScan.grid;
+      visionBoxDrag={handle,start:point,origin:{x:grid.x,y:grid.y,pitch:grid.pitch}};
+      $('imageScanPreview').setPointerCapture?.(event.pointerId);
+      $('imageScanPreview').style.cursor=handle==='move'?'grabbing':'nwse-resize';
+    });
+    $('imageScanPreview').addEventListener('pointermove',event=>{
+      const canvas=$('imageScanPreview');
+      if(visionBoxDrag){event.preventDefault();const point=visionCanvasPoint(event);if(point)visionUpdateBoardBoxDrag(point);return;}
+      if(visionPickColorMode){canvas.style.cursor='crosshair';return;}
+      const handle=visionHitBoardControl(visionCanvasPoint(event));
+      let cursor='default';
+      if(handle==='move')cursor='grab';
+      else if(handle&&['n','s'].includes(handle))cursor='ns-resize';
+      else if(handle&&['e','w'].includes(handle))cursor='ew-resize';
+      else if(handle&&['ne','sw'].includes(handle))cursor='nesw-resize';
+      else if(handle)cursor='nwse-resize';
+      canvas.style.cursor=cursor;
+    });
+    const finishVisionBoxDrag=()=>{
+      if(!visionBoxDrag)return;
+      visionBoxDrag=null;$('imageScanPreview').style.cursor=visionPickColorMode?'crosshair':'default';
+      visionAnalyzeBoard();
+    };
+    $('imageScanPreview').addEventListener('pointerup',finishVisionBoxDrag);
+    $('imageScanPreview').addEventListener('pointercancel',finishVisionBoxDrag);
     $('imageScanPreview').addEventListener('click',event=>{if(visionPickColorMode)visionPickColorAt(event.clientX,event.clientY);});
     $('imageScanModal').addEventListener('click',event=>{if(event.target===$('imageScanModal'))visionCloseModal();});
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('imageScanModal').classList.contains('hidden'))visionCloseModal();});
@@ -2846,7 +3020,7 @@
       grid.pitch=Math.max(6,Math.min(Number($('imageScanPitch').value)||grid.pitch,visionScan.imageData.width/10,visionScan.imageData.height/20));
       grid.x=Math.max(0,Math.min(visionScan.imageData.width-10*grid.pitch,Number($('imageScanGridX').value)||0));
       grid.y=Math.max(0,Math.min(visionScan.imageData.height-20*grid.pitch,Number($('imageScanGridY').value)||0));
-      $('imageScanGridX').value=String(Math.round(grid.x));$('imageScanGridY').value=String(Math.round(grid.y));$('imageScanPitch').value=String(grid.pitch);
+      visionSyncGridInputs();
       visionAnalyzeBoard();
     });
     $('imageScanTolerance').addEventListener('change',()=>{visionCalibration.tolerance=Math.max(5,Math.min(80,Number($('imageScanTolerance').value)||24));if(visionScan)visionAnalyzeBoard();});
