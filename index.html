@@ -385,6 +385,11 @@
                   <button type="button" class="editor-color" data-piece="J">J</button>
                   <button type="button" class="editor-color" data-piece="X" title="Gray">X</button>
                 </div>
+                <label class="probability-auto-toggle" for="autoGrayStartingField" style="margin-top:9px;white-space:normal">
+                  <input type="checkbox" id="autoGrayStartingField" role="switch" aria-checked="false">
+                  <span class="probability-switch-track" aria-hidden="true"></span>
+                  <span>Grayscale mode</span>
+                </label>
                 <div class="editor-range">
                   <div class="inline-control"><label for="clearLines">Maximum height / lines</label><input class="field" id="clearLines" type="number" min="1" max="20" step="1" value="5"></div>
                   <div class="empty-cell-status" id="emptyCellStatus">Empty cells in highlighted area will be checked here.</div>
@@ -1285,6 +1290,47 @@
     let editorPageIndex = 0;
     let editorPaint = 'X';
     let editorCodecReady = false;
+    let autoGrayStartingField = false;
+    // Preserve the user's actual paint per page/cell while the visible Fumen
+    // field is temporarily encoded as gray (X).
+    let preGrayCellColors = new Map();
+    function editorCellKey(pageIndex, x, y) { return `${pageIndex}:${x},${y}`; }
+    function setStartingFieldGray(enabled, announce=true) {
+      if (!editorPages) {
+        autoGrayStartingField = enabled;
+        return;
+      }
+      if (enabled === autoGrayStartingField) return;
+      if (enabled) {
+        preGrayCellColors = new Map();
+        editorPages.forEach((page, pageIndex) => {
+          if (!page?.field?.at || !page?.field?.set) return;
+          for (let y=0; y<EDITOR_HEIGHT; y++) for (let x=0; x<10; x++) {
+            const value = pieceColorKey(page.field.at(x,y));
+            if (!value || value === '_' || value === '.') continue;
+            preGrayCellColors.set(editorCellKey(pageIndex,x,y), value);
+            page.field.set(x,y,'X');
+          }
+        });
+        autoGrayStartingField = true;
+      } else {
+        editorPages.forEach((page, pageIndex) => {
+          if (!page?.field?.at || !page?.field?.set) return;
+          for (let y=0; y<EDITOR_HEIGHT; y++) for (let x=0; x<10; x++) {
+            const key = editorCellKey(pageIndex,x,y);
+            if (!preGrayCellColors.has(key)) continue;
+            page.field.set(x,y,preGrayCellColors.get(key));
+          }
+        });
+        preGrayCellColors.clear();
+        autoGrayStartingField = false;
+      }
+      const toggle = $('autoGrayStartingField');
+      if (toggle) { toggle.checked = autoGrayStartingField; toggle.setAttribute('aria-checked',String(autoGrayStartingField)); }
+      renderEditorBoard();
+      updateCodeFromEditor();
+      if (announce) setEditorStatus(autoGrayStartingField ? 'Starting field converted to gray.' : 'Original starting-field colors restored.');
+    }
     const EDITOR_HEIGHT = 23;
     const EDITOR_COLORS = {I:'#65d9e9',O:'#f3d56e',T:'#d38bf1',S:'#77d59a',Z:'#ed8383',L:'#f2a66e',J:'#83a9f0',X:'#9aa7b6'};
     function getClearLineCount() {
@@ -1348,7 +1394,7 @@
       } catch (_) { return new Set(); }
     }
     function pieceColorKey(piece) {
-      if (!piece || piece === '_' || piece === 'EMPTY') return '';
+      if (!piece || piece === '_' || piece === ' ' || piece === 'EMPTY') return '';
       return piece === 'GRAY' || piece === 'X' ? 'X' : piece;
     }
     function renderEditorBoard() {
@@ -1638,9 +1684,22 @@
           });
           return editablePage;
         });
-        const canonical = window.PCFinderFumenCodec.encoder.encode(pages);
+        let canonical = window.PCFinderFumenCodec.encoder.encode(pages);
         editorPages = pages;
         editorPageIndex = 0;
+        preGrayCellColors = new Map();
+        if (autoGrayStartingField) {
+          editorPages.forEach((page, pageIndex) => {
+            if (!page?.field?.at || !page?.field?.set) return;
+            for (let y=0; y<EDITOR_HEIGHT; y++) for (let x=0; x<10; x++) {
+              const value = pieceColorKey(page.field.at(x,y));
+              if (!value || value === '_' || value === '.') continue;
+              preGrayCellColors.set(editorCellKey(pageIndex,x,y), value);
+              page.field.set(x,y,'X');
+            }
+          });
+        }
+        if (autoGrayStartingField) canonical = window.PCFinderFumenCodec.encoder.encode(pages);
         if (!preserveBase) editorBaseEncoded = canonical;
         setNewFumenCode(canonical);
         renderEditorBoard();
@@ -1698,9 +1757,16 @@
       // Pass the editor's canonical Fumen symbols directly. In particular, use
       // 'X' for gray instead of translating it to the 'GRAY' alias: some deployed
       // tetris-fumen builds normalize reads to X but do not accept GRAY on set().
-      const value = paintValue;
-      const next = pieceColorKey(value);
+      const requestedValue = paintValue;
+      const isErase = requestedValue === '_' || requestedValue === ' ' || requestedValue === 'EMPTY';
+      const next = pieceColorKey(autoGrayStartingField && !isErase ? 'X' : requestedValue);
+      // tetris-fumen's Field.set uses a literal space for an empty cell;
+      // '_' is only our editor/UI representation and is not a valid piece.
+      const value = isErase ? ' ' : next;
       const current = pieceColorKey(page.field.at(x,y));
+      const colorKey = editorCellKey(editorPageIndex,x,y);
+      if (autoGrayStartingField && requestedValue !== '_') preGrayCellColors.set(colorKey, pieceColorKey(requestedValue));
+      else if (autoGrayStartingField && isErase) preGrayCellColors.delete(colorKey);
       if (current === next) return false;
       try {
         page.field.set(x,y,value);
@@ -1826,6 +1892,10 @@
     $('editorPalette').addEventListener('wheel', event => {
       event.preventDefault(); cycleEditorPaint(event.deltaY);
     }, {passive:false});
+    $('autoGrayStartingField').addEventListener('change', () => {
+      $('autoGrayStartingField').setAttribute('aria-checked',String($('autoGrayStartingField').checked));
+      setStartingFieldGray($('autoGrayStartingField').checked);
+    });
     $('editorPage').addEventListener('change', () => {
       if (!editorPages) return;
       editorPageIndex=Math.max(0,Math.min(editorPages.length-1,Number($('editorPage').value)||0));
@@ -3948,12 +4018,18 @@
         for (let x=0; x<10; x++) {
           const settledKey = pieceColorKey(field.at(x,y));
           const isActive = !!activeType && activeCells.has(`${x},${y}`);
+          const isStarting = !!page?.__startingFieldMask?.[y]?.[x] && !isActive;
           const key = isActive ? pieceColorKey(activeType) : settledKey;
           const cell = document.createElement('span');
           cell.className = 'solution-cell';
           cell.style.width = `${cellSize}px`;
           cell.style.height = `${cellSize}px`;
-          if (key) { cell.classList.add('filled'); cell.style.background = EDITOR_COLORS[key] || '#9aa7b6'; }
+          if (key) {
+            cell.classList.add('filled');
+            cell.style.background = isStarting
+              ? '#858b94'
+              : (EDITOR_COLORS[key] || '#9aa7b6');
+          }
           if (isActive) cell.classList.add('active-mino');
           grid.append(cell);
         }
@@ -3972,9 +4048,12 @@
           const cell = preview.board.children[viewIndex];
           if (!cell) continue;
           const isActive = !!activeType && activeCells.has(`${x},${y}`);
+          const isStarting = !!page.__startingFieldMask?.[y]?.[x] && !isActive;
           const key = isActive ? pieceColorKey(activeType) : pieceColorKey(field.at(x,y));
           cell.className = `solution-cell${key ? ' filled' : ''}${isActive ? ' active-mino' : ''}`;
-          cell.style.background = key ? (EDITOR_COLORS[key] || '#9aa7b6') : '';
+          cell.style.background = key
+            ? (isStarting ? '#858b94' : (EDITOR_COLORS[key] || '#9aa7b6'))
+            : '';
         }
       }
       const stepLabel = page.__twLabel || (page.operation ? `${page.operation.type} piece` : (page.comment || 'Board state'));
@@ -4188,12 +4267,41 @@
       return encoded;
     }
 
+    function annotateStartingFieldCells(frames) {
+      if (!Array.isArray(frames) || !frames.length) return frames;
+      const firstField = frames[0]?.field;
+      if (!firstField || typeof firstField.at !== 'function') return frames;
+      const initial = Array.from({length:23}, (_,y) =>
+        Array.from({length:10}, (_,x) => !!pieceColorKey(firstField.at(x,y)))
+      );
+      let rowOrigins = Array.from({length:23}, (_,y) => y);
+      let nextOrigin = 23;
+      for (const frame of frames) {
+        const field = frame?.field;
+        if (!field || typeof field.at !== 'function') continue;
+        frame.__startingFieldMask = Array.from({length:23}, (_,y) =>
+          Array.from({length:10}, (_,x) => {
+            const origin = rowOrigins[y];
+            return origin != null && origin < 23 && !!initial[origin]?.[x] && !!pieceColorKey(field.at(x,y));
+          })
+        );
+        if (!frame.operation) continue;
+        try {
+          const applied = applyFumenOperation(field, frame);
+          const cleared = new Set(applied.clearedRows || []);
+          rowOrigins = rowOrigins.filter((_,y) => !cleared.has(y));
+          while (rowOrigins.length < 23) rowOrigins.push(nextOrigin++);
+        } catch (_) {}
+      }
+      return frames;
+    }
+
     function renderTetrisWorkoutBoard(animationFrames, targetCode, previewKey='') {
       const wrap = document.createElement('div');
       wrap.className = 'solution-preview-wrap';
       if (!Array.isArray(animationFrames) || !animationFrames.length) return renderStaticTargetBoard(targetCode);
       try {
-        const frames = animationFrames;
+        const frames = annotateStartingFieldCells(animationFrames);
         const animationPane = document.createElement('div');
         animationPane.className = 'solution-animation-pane';
         const animationCaption = document.createElement('div');
@@ -4297,6 +4405,7 @@
         const frames = placementPages.length
           ? annotateFumenPlaybackFrames(placementPages, pages, replay.ok ? replay.steps : null)
           : [pages[pages.length - 1]];
+        annotateStartingFieldCells(frames);
 
         const animationPane = document.createElement('div');
         animationPane.className = 'solution-animation-pane';
