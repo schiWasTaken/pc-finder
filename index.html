@@ -2740,8 +2740,10 @@
       state.boundaryManuallySet=false;state.boundaryQuickExplicit=false;state.quickBoundaryOverride=null;
       $('nextBagCount').value='3';$('currentBagCount').value='0';
       $('queueQuickInput').value=quick;$('queueQuickInput').dispatchEvent(new Event('input',{bubbles:true}));
-      state.boundaryManuallySet=false;state.boundaryQuickExplicit=false;state.quickBoundaryOverride=null;
-      $('currentBagCount').value='0';syncBagBoundarySliderBounds();
+      // Keep the default boundary selected by the quick-input parser:
+      // all detected current/queue pieces belong to the current bag unless
+      // the user explicitly enters a different boundary.
+      syncBagBoundarySliderBounds();
       updatePattern();updateProfileSaveButton();visionCloseModal();
       setEditorStatus(`Imported screenshot board · ${fieldCells.length} settled minos · current ${current||'unknown'} · hold ${hold||'unknown'} · ${queue.length} queue pieces.`);
     }
