@@ -17,7 +17,7 @@ PC Finder is a browser-based Tetris Perfect Clear search tool. The frontend rema
 
 ## Running a packaged release
 
-For Windows users, [download](https://github.com/schiWasTaken/pc-finder/releases/tag/v0.1.0-beta) and run the compiled `pc-finder-backend.exe` which would be bundled with `index.html`
+For Windows users, [download](https://github.com/schiWasTaken/pc-finder/releases/) and run the compiled `pc-finder-backend.exe` which would be bundled with `index.html`
 
 ## Development
 
