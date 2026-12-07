@@ -1,22 +1,86 @@
-name: Rust
+name: Rust CI
 
 on:
   push:
-    branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+  workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-
-    runs-on: ubuntu-latest
+    name: Build and package (Windows x64)
+    runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v4
-    - name: Build
-      run: cargo build --verbose
-    - name: Run tests
-      run: cargo test --verbose
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-backend -> target
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust-backend/Cargo.toml --all -- --check
+
+      - name: Check all targets
+        run: cargo check --manifest-path rust-backend/Cargo.toml --all-targets
+
+      - name: Run tests
+        run: cargo test --manifest-path rust-backend/Cargo.toml --all-targets
+
+      - name: Build release binary
+        run: cargo build --manifest-path rust-backend/Cargo.toml --release
+
+      - name: Package executable and HTML
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $manifest = (Resolve-Path 'rust-backend/Cargo.toml').Path
+          $metadata = cargo metadata --no-deps --format-version 1 --manifest-path $manifest | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed.' }
+
+          $package = $metadata.packages | Where-Object { $_.manifest_path -eq $manifest }
+          if (-not $package) { throw 'Could not identify the Rust package from rust-backend/Cargo.toml.' }
+
+          $binaryTargets = @($package.targets | Where-Object { $_.kind -contains 'bin' })
+          if ($binaryTargets.Count -ne 1) {
+            throw "Expected exactly one binary target, found $($binaryTargets.Count). Update the packaging step if the project intentionally has multiple executables."
+          }
+
+          $exeName = "$($binaryTargets[0].name).exe"
+          $exePath = Join-Path $metadata.target_directory "release/$exeName"
+          $htmlPath = 'index.html'
+
+          if (-not (Test-Path $exePath -PathType Leaf)) { throw "Release executable not found: $exePath" }
+          if (-not (Test-Path $htmlPath -PathType Leaf)) { throw "Frontend HTML not found at repository root: $htmlPath" }
+
+          $packageDir = 'dist/PC-Finder'
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item $exePath (Join-Path $packageDir $exeName)
+          Copy-Item $htmlPath (Join-Path $packageDir 'index.html')
+
+          Compress-Archive -Path "$packageDir/*" -DestinationPath 'dist/PC-Finder-Windows-x64.zip' -Force
+
+          Write-Host 'Packaged files:'
+          Get-ChildItem $packageDir | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload packaged application
+        uses: actions/upload-artifact@v4
+        with:
+          name: PC-Finder-Windows-x64
+          path: dist/PC-Finder-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
