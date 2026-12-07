@@ -28,7 +28,6 @@ const QUAD_LIMIT: usize = VARIANT_LIMIT;
 const COMBO_LIMIT: usize = VARIANT_LIMIT;
 const BAG_ORDER: [char; 7] = ['I', 'O', 'T', 'S', 'Z', 'L', 'J'];
 
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchRequest {
@@ -44,8 +43,12 @@ pub struct SearchRequest {
     pub queue_check_config: Option<QueueCheckConfig>,
 }
 
-fn default_budget_ms() -> u64 { 100_000 }
-fn default_node_limit() -> usize { 30_000 }
+fn default_budget_ms() -> u64 {
+    100_000
+}
+fn default_node_limit() -> usize {
+    30_000
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,7 +178,6 @@ impl SearchMode {
     }
 }
 
-
 fn search_modes_for_layout(
     path_classification_only: bool,
     defer_path_classification: bool,
@@ -186,14 +188,16 @@ fn search_modes_for_layout(
         modes.push(SearchMode::PathClass);
     }
     if !path_classification_only {
-        modes.extend([SearchMode::B2b, SearchMode::Quad, SearchMode::Combo].into_iter().filter(|mode| {
-            match mode {
-                SearchMode::PathClass => false,
-                SearchMode::B2b => kinds.contains("b2b"),
-                SearchMode::Quad => kinds.contains("iQuad"),
-                SearchMode::Combo => kinds.contains("combo"),
-            }
-        }));
+        modes.extend(
+            [SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
+                .into_iter()
+                .filter(|mode| match mode {
+                    SearchMode::PathClass => false,
+                    SearchMode::B2b => kinds.contains("b2b"),
+                    SearchMode::Quad => kinds.contains("iQuad"),
+                    SearchMode::Combo => kinds.contains("combo"),
+                }),
+        );
     }
     modes
 }
@@ -212,7 +216,11 @@ where
     let budget_ms = request.budget_ms.clamp(1_000, 100_000);
     let deadline = started + Duration::from_millis(budget_ms);
     let total = request.layouts.len();
-    let kinds = request.kinds.iter().map(|s| s.as_str()).collect::<HashSet<_>>();
+    let kinds = request
+        .kinds
+        .iter()
+        .map(|s| s.as_str())
+        .collect::<HashSet<_>>();
     // Run each requested filter as an independent search pass. The searches
     // may share immutable reachability results, but never share DFS history,
     // deduplication limits, branch ordering, or completion state. In
@@ -229,90 +237,103 @@ where
     let found_count = AtomicUsize::new(0);
     let timed_out = AtomicBool::new(false);
 
-    request.layouts.par_iter().enumerate().for_each(|(index, layout)| {
-        if cancelled.load(Ordering::Relaxed) {
-            return;
-        }
-        if Instant::now() >= deadline {
-            timed_out.store(true, Ordering::Relaxed);
-            return;
-        }
+    request
+        .layouts
+        .par_iter()
+        .enumerate()
+        .for_each(|(index, layout)| {
+            if cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            if Instant::now() >= deadline {
+                timed_out.store(true, Ordering::Relaxed);
+                return;
+            }
 
-        // Search modes are isolated, but publish each pass as soon as it
-        // finishes. This lets the UI add a result while another mode is still
-        // exploring the same target layout. A final marker advances the
-        // completed-layout counter only after all selected passes have ended.
-        let layout_incomplete = AtomicBool::new(false);
-        let layout_timed_out = AtomicBool::new(false);
-        let layout_cancelled = AtomicBool::new(false);
+            // Search modes are isolated, but publish each pass as soon as it
+            // finishes. This lets the UI add a result while another mode is still
+            // exploring the same target layout. A final marker advances the
+            // completed-layout counter only after all selected passes have ended.
+            let layout_incomplete = AtomicBool::new(false);
+            let layout_timed_out = AtomicBool::new(false);
+            let layout_cancelled = AtomicBool::new(false);
 
-        let layout_modes = search_modes_for_layout(layout.path_classification_only, layout.defer_path_classification, &kinds);
-        layout_modes.par_iter().for_each(|mode| {
-            let (want_b2b, want_quad, want_combo, want_path_classification) = mode.flags();
-            let mode_completion = solve_layout(
-                layout,
-                want_b2b,
-                want_quad,
-                want_combo,
-                want_path_classification,
-                node_limit,
-                deadline,
-                cancelled,
-                request.queue_check_config.as_ref(),
-                &shared,
-                |delta| {
-                    nodes.fetch_add(delta, Ordering::Relaxed);
-                    on_nodes(delta);
-                },
+            let layout_modes = search_modes_for_layout(
+                layout.path_classification_only,
+                layout.defer_path_classification,
+                &kinds,
             );
-
-            if mode_completion.incomplete && !mode_completion.cancelled {
-                layout_incomplete.store(true, Ordering::Relaxed);
-            }
-            if mode_completion.timed_out {
-                layout_timed_out.store(true, Ordering::Relaxed);
-            }
-            if mode_completion.cancelled {
-                layout_cancelled.store(true, Ordering::Relaxed);
-            }
-
-            if !mode_completion.results.is_empty() {
-                found_count.fetch_add(
-                    mode_completion.results.iter().filter(|result| result.kind != "pathClass").count(),
-                    Ordering::Relaxed,
+            layout_modes.par_iter().for_each(|mode| {
+                let (want_b2b, want_quad, want_combo, want_path_classification) = mode.flags();
+                let mode_completion = solve_layout(
+                    layout,
+                    want_b2b,
+                    want_quad,
+                    want_combo,
+                    want_path_classification,
+                    node_limit,
+                    deadline,
+                    cancelled,
+                    request.queue_check_config.as_ref(),
+                    &shared,
+                    |delta| {
+                        nodes.fetch_add(delta, Ordering::Relaxed);
+                        on_nodes(delta);
+                    },
                 );
-                on_layout(LayoutCompletion {
-                    index,
-                    nodes: mode_completion.nodes,
-                    layout_complete: false,
-                    incomplete: false,
-                    timed_out: false,
-                    cancelled: false,
-                    results: mode_completion.results,
-                });
-            }
-        });
 
-        let was_incomplete = layout_incomplete.load(Ordering::Relaxed);
-        let was_timed_out = layout_timed_out.load(Ordering::Relaxed);
-        let was_cancelled = layout_cancelled.load(Ordering::Relaxed) || cancelled.load(Ordering::Relaxed);
-        if was_incomplete && !was_cancelled {
-            incomplete.fetch_add(1, Ordering::Relaxed);
-        }
-        if was_timed_out {
-            timed_out.store(true, Ordering::Relaxed);
-        }
-        processed.fetch_add(1, Ordering::Relaxed);
-        on_layout(LayoutCompletion {
-            index,
-            nodes: 0,
-            layout_complete: true,
-            incomplete: was_incomplete,
-            timed_out: was_timed_out,
-            cancelled: was_cancelled,
-            results: Vec::new(),
+                if mode_completion.incomplete && !mode_completion.cancelled {
+                    layout_incomplete.store(true, Ordering::Relaxed);
+                }
+                if mode_completion.timed_out {
+                    layout_timed_out.store(true, Ordering::Relaxed);
+                }
+                if mode_completion.cancelled {
+                    layout_cancelled.store(true, Ordering::Relaxed);
+                }
+
+                if !mode_completion.results.is_empty() {
+                    found_count.fetch_add(
+                        mode_completion
+                            .results
+                            .iter()
+                            .filter(|result| result.kind != "pathClass")
+                            .count(),
+                        Ordering::Relaxed,
+                    );
+                    on_layout(LayoutCompletion {
+                        index,
+                        nodes: mode_completion.nodes,
+                        layout_complete: false,
+                        incomplete: false,
+                        timed_out: false,
+                        cancelled: false,
+                        results: mode_completion.results,
+                    });
+                }
+            });
+
+            let was_incomplete = layout_incomplete.load(Ordering::Relaxed);
+            let was_timed_out = layout_timed_out.load(Ordering::Relaxed);
+            let was_cancelled =
+                layout_cancelled.load(Ordering::Relaxed) || cancelled.load(Ordering::Relaxed);
+            if was_incomplete && !was_cancelled {
+                incomplete.fetch_add(1, Ordering::Relaxed);
+            }
+            if was_timed_out {
+                timed_out.store(true, Ordering::Relaxed);
+            }
+            processed.fetch_add(1, Ordering::Relaxed);
+            on_layout(LayoutCompletion {
+                index,
+                nodes: 0,
+                layout_complete: true,
+                incomplete: was_incomplete,
+                timed_out: was_timed_out,
+                cancelled: was_cancelled,
+                results: Vec::new(),
+            });
         });
-    });
 
     SearchStats {
         processed: processed.load(Ordering::Relaxed),
@@ -352,14 +373,20 @@ struct Board {
 }
 
 impl Board {
-    fn new() -> Self { Self { cells: [0; WIDTH * HEIGHT], rows: [0; HEIGHT] } }
+    fn new() -> Self {
+        Self {
+            cells: [0; WIDTH * HEIGHT],
+            rows: [0; HEIGHT],
+        }
+    }
 
     fn from_layout(layout: &LayoutInput) -> Self {
         let mut board = Self::new();
         for (fy, row) in layout.initial_rows.iter().take(VISIBLE_ROWS).enumerate() {
             for x in 0..WIDTH {
                 let ch = row.chars().nth(x).unwrap_or('.').to_ascii_uppercase();
-                let value = piece_id(ch).unwrap_or_else(|| if ch == 'X' || ch == '#' { 8 } else { 0 });
+                let value =
+                    piece_id(ch).unwrap_or_else(|| if ch == 'X' || ch == '#' { 8 } else { 0 });
                 if value != 0 {
                     let y = HEIGHT - 1 - fy;
                     board.cells[y * WIDTH + x] = value;
@@ -372,14 +399,18 @@ impl Board {
 
     #[inline]
     fn blocked(&self, x: i32, y: i32) -> bool {
-        if x < 0 || x >= WIDTH as i32 || y < 0 || y >= HEIGHT as i32 { return true; }
+        if x < 0 || x >= WIDTH as i32 || y < 0 || y >= HEIGHT as i32 {
+            return true;
+        }
         self.rows[y as usize] & (1 << x) != 0
     }
 
     #[inline]
     fn fits(&self, piece: u8, rot: u8, x: i32, y: i32) -> bool {
         let cells = shape_cells(piece, rot);
-        cells.iter().all(|(cx, cy)| !self.blocked(x + *cx as i32, y + *cy as i32))
+        cells
+            .iter()
+            .all(|(cx, cy)| !self.blocked(x + *cx as i32, y + *cy as i32))
     }
 
     fn place(&mut self, piece: u8, rot: u8, x: i32, y: i32) {
@@ -394,7 +425,11 @@ impl Board {
     }
 
     fn full_rows(&self) -> Vec<usize> {
-        self.rows.iter().enumerate().filter_map(|(y, row)| (*row == FULL_ROW).then_some(y)).collect()
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(y, row)| (*row == FULL_ROW).then_some(y))
+            .collect()
     }
 
     fn clear_lines(&mut self) -> usize {
@@ -421,16 +456,36 @@ impl Board {
         cleared
     }
 
-    fn is_empty(&self) -> bool { self.rows.iter().all(|row| *row == 0) }
+    fn is_empty(&self) -> bool {
+        self.rows.iter().all(|row| *row == 0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-enum Spin { None, Mini, Full }
+enum Spin {
+    None,
+    Mini,
+    Full,
+}
 
 impl Spin {
-    fn code(self) -> usize { match self { Spin::None => 0, Spin::Mini => 1, Spin::Full => 2 } }
-    fn as_str(self) -> &'static str { match self { Spin::None => "none", Spin::Mini => "mini", Spin::Full => "full" } }
-    fn is_spin(self) -> bool { self != Spin::None }
+    fn code(self) -> usize {
+        match self {
+            Spin::None => 0,
+            Spin::Mini => 1,
+            Spin::Full => 2,
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Spin::None => "none",
+            Spin::Mini => "mini",
+            Spin::Full => "full",
+        }
+    }
+    fn is_spin(self) -> bool {
+        self != Spin::None
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -454,7 +509,9 @@ impl Reachability {
         const OPS: [&str; 7] = ["L", "R", "SD", "D", "CW", "CCW", "180"];
         let mut path = Vec::new();
         if placement.prev >= 0 {
-            if placement.op >= 0 { path.push(OPS[placement.op as usize].to_string()); }
+            if placement.op >= 0 {
+                path.push(OPS[placement.op as usize].to_string());
+            }
             let mut state = placement.prev as usize;
             while self.parents[state] >= 0 {
                 let op = self.parent_ops[state] as usize;
@@ -469,11 +526,29 @@ impl Reachability {
 }
 
 fn piece_id(piece: char) -> Option<u8> {
-    match piece.to_ascii_uppercase() { 'I' => Some(1), 'J' => Some(2), 'L' => Some(3), 'O' => Some(4), 'S' => Some(5), 'T' => Some(6), 'Z' => Some(7), _ => None }
+    match piece.to_ascii_uppercase() {
+        'I' => Some(1),
+        'J' => Some(2),
+        'L' => Some(3),
+        'O' => Some(4),
+        'S' => Some(5),
+        'T' => Some(6),
+        'Z' => Some(7),
+        _ => None,
+    }
 }
 
 fn piece_char(id: u8) -> char {
-    match id { 1 => 'I', 2 => 'J', 3 => 'L', 4 => 'O', 5 => 'S', 6 => 'T', 7 => 'Z', _ => 'X' }
+    match id {
+        1 => 'I',
+        2 => 'J',
+        3 => 'L',
+        4 => 'O',
+        5 => 'S',
+        6 => 'T',
+        7 => 'Z',
+        _ => 'X',
+    }
 }
 
 const BASE_I: [(i8, i8); 4] = [(0, 1), (1, 1), (2, 1), (3, 1)];
@@ -486,8 +561,18 @@ const BASE_Z: [(i8, i8); 4] = [(0, 0), (1, 0), (1, 1), (2, 1)];
 
 #[inline]
 fn shape_cells(piece: u8, rot: u8) -> [(i8, i8); 4] {
-    let base = match piece { 1 => BASE_I, 2 => BASE_J, 3 => BASE_L, 4 => BASE_O, 5 => BASE_S, 6 => BASE_T, _ => BASE_Z };
-    if piece == 4 { return base; }
+    let base = match piece {
+        1 => BASE_I,
+        2 => BASE_J,
+        3 => BASE_L,
+        4 => BASE_O,
+        5 => BASE_S,
+        6 => BASE_T,
+        _ => BASE_Z,
+    };
+    if piece == 4 {
+        return base;
+    }
     let size = if piece == 1 || piece == 4 { 4 } else { 3 };
     let mut result = base;
     for _ in 0..(rot % 4) {
@@ -503,7 +588,9 @@ fn shape_cells(piece: u8, rot: u8) -> [(i8, i8); 4] {
 fn state_index(x: i32, y: i32, rot: u8) -> Option<usize> {
     let sx = x + X_OFFSET;
     let sy = y + Y_OFFSET;
-    if sx < 0 || sx >= X_SIZE as i32 || sy < 0 || sy >= Y_SIZE as i32 { return None; }
+    if sx < 0 || sx >= X_SIZE as i32 || sy < 0 || sy >= Y_SIZE as i32 {
+        return None;
+    }
     Some(((sy as usize * X_SIZE + sx as usize) * 4) + (rot as usize & 3))
 }
 
@@ -511,20 +598,31 @@ fn state_index(x: i32, y: i32, rot: u8) -> Option<usize> {
 fn state_decode(index: usize) -> (i32, i32, u8) {
     let rot = (index & 3) as u8;
     let flat = index >> 2;
-    ((flat % X_SIZE) as i32 - X_OFFSET, (flat / X_SIZE) as i32 - Y_OFFSET, rot)
+    (
+        (flat % X_SIZE) as i32 - X_OFFSET,
+        (flat / X_SIZE) as i32 - Y_OFFSET,
+        rot,
+    )
 }
 
 #[inline]
 fn cells_key_from_positions(cells: [(i32, i32); 4]) -> u64 {
     let mut values = [0u64; 4];
-    for i in 0..4 { values[i] = (cells[i].1 * WIDTH as i32 + cells[i].0) as u64; }
+    for i in 0..4 {
+        values[i] = (cells[i].1 * WIDTH as i32 + cells[i].0) as u64;
+    }
     values.sort_unstable();
     values[0] | (values[1] << 9) | (values[2] << 18) | (values[3] << 27)
 }
 
 fn placement_cells(piece: u8, placement: &ReachablePlacement) -> [(i32, i32); 4] {
     let shape = shape_cells(piece, placement.rot);
-    std::array::from_fn(|i| (placement.x as i32 + shape[i].0 as i32, placement.y as i32 + shape[i].1 as i32))
+    std::array::from_fn(|i| {
+        (
+            placement.x as i32 + shape[i].0 as i32,
+            placement.y as i32 + shape[i].1 as i32,
+        )
+    })
 }
 
 fn is_immobile(board: &Board, piece: u8, rot: u8, x: i32, y: i32) -> bool {
@@ -549,13 +647,25 @@ fn detect_spin(board: &Board, piece: u8, rot: u8, x: i32, y: i32, tst_kick: bool
         for (cx, cy, is_front) in corners {
             if board.blocked(x + cx, y + cy) {
                 count += 1;
-                if is_front { front += 1; }
+                if is_front {
+                    front += 1;
+                }
             }
         }
-        if count < 3 { Spin::None } else if front == 2 || tst_kick { Spin::Full } else { Spin::Mini }
+        if count < 3 {
+            Spin::None
+        } else if front == 2 || tst_kick {
+            Spin::Full
+        } else {
+            Spin::Mini
+        }
     };
-    if t_spin == Spin::Full { return Spin::Full; }
-    if is_immobile(board, piece, rot, x, y) { return Spin::Mini; }
+    if t_spin == Spin::Full {
+        return Spin::Full;
+    }
+    if is_immobile(board, piece, rot, x, y) {
+        return Spin::Mini;
+    }
     t_spin
 }
 
@@ -565,55 +675,93 @@ fn detect_spin(board: &Board, piece: u8, rot: u8, x: i32, y: i32, tst_kick: bool
 // immobility-based All-Spin. Full T-spins still require the final action to
 // have been the qualifying rotation (movement operations clear that marker).
 #[inline]
-fn classify_lock_spin(board: &Board, piece: u8, rot: u8, x: i32, y: i32, last_action_spin: Spin) -> Spin {
-    if last_action_spin == Spin::Full { return Spin::Full; }
-    if is_immobile(board, piece, rot, x, y) { return Spin::Mini; }
+fn classify_lock_spin(
+    board: &Board,
+    piece: u8,
+    rot: u8,
+    x: i32,
+    y: i32,
+    last_action_spin: Spin,
+) -> Spin {
+    if last_action_spin == Spin::Full {
+        return Spin::Full;
+    }
+    if is_immobile(board, piece, rot, x, y) {
+        return Spin::Mini;
+    }
     last_action_spin
 }
 
 fn kicks(piece: u8, from: u8, to: u8) -> &'static [(i32, i32)] {
     // The origin test is added by try_rotate before these offsets.
-    const K01: &[(i32,i32)] = &[(-1,0),(-1,-1),(0,2),(-1,2)];
-    const K10: &[(i32,i32)] = &[(1,0),(1,1),(0,-2),(1,-2)];
-    const K12: &[(i32,i32)] = &[(1,0),(1,1),(0,-2),(1,-2)];
-    const K21: &[(i32,i32)] = &[(-1,0),(-1,-1),(0,2),(-1,2)];
-    const K23: &[(i32,i32)] = &[(1,0),(1,-1),(0,2),(1,2)];
-    const K32: &[(i32,i32)] = &[(-1,0),(-1,1),(0,-2),(-1,-2)];
-    const K30: &[(i32,i32)] = &[(-1,0),(-1,1),(0,-2),(-1,-2)];
-    const K03: &[(i32,i32)] = &[(1,0),(1,-1),(0,2),(1,2)];
-    const K02: &[(i32,i32)] = &[(0,-1),(1,-1),(-1,-1),(1,0),(-1,0)];
-    const K13: &[(i32,i32)] = &[(1,0),(1,-2),(1,-1),(0,-2),(0,-1)];
-    const K20: &[(i32,i32)] = &[(0,1),(-1,1),(1,1),(-1,0),(1,0)];
-    const K31: &[(i32,i32)] = &[(-1,0),(-1,-2),(-1,-1),(0,-2),(0,-1)];
-    const I01: &[(i32,i32)] = &[(1,0),(-2,0),(-2,1),(1,-2)];
-    const I10: &[(i32,i32)] = &[(-1,0),(2,0),(-1,2),(2,-1)];
-    const I12: &[(i32,i32)] = &[(-1,0),(2,0),(-1,-2),(2,1)];
-    const I21: &[(i32,i32)] = &[(-2,0),(1,0),(-2,-1),(1,2)];
-    const I23: &[(i32,i32)] = &[(2,0),(-1,0),(2,-1),(-1,2)];
-    const I32: &[(i32,i32)] = &[(1,0),(-2,0),(1,-2),(-2,1)];
-    const I30: &[(i32,i32)] = &[(1,0),(-2,0),(1,2),(-2,-1)];
-    const I03: &[(i32,i32)] = &[(-1,0),(2,0),(2,1),(-1,-2)];
-    const I02: &[(i32,i32)] = &[(0,-1)];
-    const I13: &[(i32,i32)] = &[(1,0)];
-    const I20: &[(i32,i32)] = &[(0,1)];
-    const I31: &[(i32,i32)] = &[(-1,0)];
+    const K01: &[(i32, i32)] = &[(-1, 0), (-1, -1), (0, 2), (-1, 2)];
+    const K10: &[(i32, i32)] = &[(1, 0), (1, 1), (0, -2), (1, -2)];
+    const K12: &[(i32, i32)] = &[(1, 0), (1, 1), (0, -2), (1, -2)];
+    const K21: &[(i32, i32)] = &[(-1, 0), (-1, -1), (0, 2), (-1, 2)];
+    const K23: &[(i32, i32)] = &[(1, 0), (1, -1), (0, 2), (1, 2)];
+    const K32: &[(i32, i32)] = &[(-1, 0), (-1, 1), (0, -2), (-1, -2)];
+    const K30: &[(i32, i32)] = &[(-1, 0), (-1, 1), (0, -2), (-1, -2)];
+    const K03: &[(i32, i32)] = &[(1, 0), (1, -1), (0, 2), (1, 2)];
+    const K02: &[(i32, i32)] = &[(0, -1), (1, -1), (-1, -1), (1, 0), (-1, 0)];
+    const K13: &[(i32, i32)] = &[(1, 0), (1, -2), (1, -1), (0, -2), (0, -1)];
+    const K20: &[(i32, i32)] = &[(0, 1), (-1, 1), (1, 1), (-1, 0), (1, 0)];
+    const K31: &[(i32, i32)] = &[(-1, 0), (-1, -2), (-1, -1), (0, -2), (0, -1)];
+    const I01: &[(i32, i32)] = &[(1, 0), (-2, 0), (-2, 1), (1, -2)];
+    const I10: &[(i32, i32)] = &[(-1, 0), (2, 0), (-1, 2), (2, -1)];
+    const I12: &[(i32, i32)] = &[(-1, 0), (2, 0), (-1, -2), (2, 1)];
+    const I21: &[(i32, i32)] = &[(-2, 0), (1, 0), (-2, -1), (1, 2)];
+    const I23: &[(i32, i32)] = &[(2, 0), (-1, 0), (2, -1), (-1, 2)];
+    const I32: &[(i32, i32)] = &[(1, 0), (-2, 0), (1, -2), (-2, 1)];
+    const I30: &[(i32, i32)] = &[(1, 0), (-2, 0), (1, 2), (-2, -1)];
+    const I03: &[(i32, i32)] = &[(-1, 0), (2, 0), (2, 1), (-1, -2)];
+    const I02: &[(i32, i32)] = &[(0, -1)];
+    const I13: &[(i32, i32)] = &[(1, 0)];
+    const I20: &[(i32, i32)] = &[(0, 1)];
+    const I31: &[(i32, i32)] = &[(-1, 0)];
     let id = from * 4 + to;
     match (piece == 1, id) {
-        (true, 1) => I01, (true, 4) => I10, (true, 6) => I12, (true, 9) => I21,
-        (true, 11) => I23, (true, 14) => I32, (true, 12) => I30, (true, 3) => I03,
-        (true, 2) => I02, (true, 7) => I13, (true, 8) => I20, (true, 13) => I31,
-        (false, 1) => K01, (false, 4) => K10, (false, 6) => K12, (false, 9) => K21,
-        (false, 11) => K23, (false, 14) => K32, (false, 12) => K30, (false, 3) => K03,
-        (false, 2) => K02, (false, 7) => K13, (false, 8) => K20, (false, 13) => K31,
+        (true, 1) => I01,
+        (true, 4) => I10,
+        (true, 6) => I12,
+        (true, 9) => I21,
+        (true, 11) => I23,
+        (true, 14) => I32,
+        (true, 12) => I30,
+        (true, 3) => I03,
+        (true, 2) => I02,
+        (true, 7) => I13,
+        (true, 8) => I20,
+        (true, 13) => I31,
+        (false, 1) => K01,
+        (false, 4) => K10,
+        (false, 6) => K12,
+        (false, 9) => K21,
+        (false, 11) => K23,
+        (false, 14) => K32,
+        (false, 12) => K30,
+        (false, 3) => K03,
+        (false, 2) => K02,
+        (false, 7) => K13,
+        (false, 8) => K20,
+        (false, 13) => K31,
         _ => &[],
     }
 }
 
 #[inline]
-fn try_rotate(board: &Board, piece: u8, rot: u8, x: i32, y: i32, dir: i32) -> Option<(u8, i32, i32, bool)> {
+fn try_rotate(
+    board: &Board,
+    piece: u8,
+    rot: u8,
+    x: i32,
+    y: i32,
+    dir: i32,
+) -> Option<(u8, i32, i32, bool)> {
     let to = (rot as i32 + dir + 4) % 4;
     if piece == 4 {
-        return board.fits(piece, to as u8, x, y).then_some((to as u8, x, y, false));
+        return board
+            .fits(piece, to as u8, x, y)
+            .then_some((to as u8, x, y, false));
     }
     // The no-kick (0,0) test is always tried first.
     if board.fits(piece, to as u8, x, y) {
@@ -623,27 +771,47 @@ fn try_rotate(board: &Board, piece: u8, rot: u8, x: i32, y: i32, dir: i32) -> Op
         let nx = x + dx;
         let ny = y + dy;
         if board.fits(piece, to as u8, nx, ny) {
-            let tst_kick = piece == 6 && dy == 2 &&
-                (((rot == 0 && to == 1) || (rot == 2 && to == 1)) && dx == -1 ||
-                 ((rot == 0 && to == 3) || (rot == 2 && to == 3)) && dx == 1);
+            let tst_kick = piece == 6
+                && dy == 2
+                && (((rot == 0 && to == 1) || (rot == 2 && to == 1)) && dx == -1
+                    || ((rot == 0 && to == 3) || (rot == 2 && to == 3)) && dx == 1);
             return Some((to as u8, nx, ny, tst_kick));
         }
     }
     None
 }
 
-fn apply_op(board: &Board, piece: u8, rot: u8, x: i32, y: i32, op: u8) -> Option<(u8, i32, i32, Spin)> {
+fn apply_op(
+    board: &Board,
+    piece: u8,
+    rot: u8,
+    x: i32,
+    y: i32,
+    op: u8,
+) -> Option<(u8, i32, i32, Spin)> {
     match op {
-        0 => board.fits(piece, rot, x - 1, y).then_some((rot, x - 1, y, Spin::None)),
-        1 => board.fits(piece, rot, x + 1, y).then_some((rot, x + 1, y, Spin::None)),
+        0 => board
+            .fits(piece, rot, x - 1, y)
+            .then_some((rot, x - 1, y, Spin::None)),
+        1 => board
+            .fits(piece, rot, x + 1, y)
+            .then_some((rot, x + 1, y, Spin::None)),
         2 => {
             let mut drop_y = y;
-            while board.fits(piece, rot, x, drop_y + 1) { drop_y += 1; }
+            while board.fits(piece, rot, x, drop_y + 1) {
+                drop_y += 1;
+            }
             (drop_y > y).then_some((rot, x, drop_y, Spin::None))
         }
-        3 => board.fits(piece, rot, x, y + 1).then_some((rot, x, y + 1, Spin::None)),
+        3 => board
+            .fits(piece, rot, x, y + 1)
+            .then_some((rot, x, y + 1, Spin::None)),
         4 | 5 | 6 => {
-            let dir = match op { 4 => 1, 5 => -1, _ => 2 };
+            let dir = match op {
+                4 => 1,
+                5 => -1,
+                _ => 2,
+            };
             let (next_rot, next_x, next_y, tst_kick) = try_rotate(board, piece, rot, x, y, dir)?;
             let spin = detect_spin(board, piece, next_rot, next_x, next_y, tst_kick);
             Some((next_rot, next_x, next_y, spin))
@@ -665,31 +833,70 @@ fn search_reachability(board: &Board, piece: u8) -> Reachability {
     if !board.fits(piece, 0, start_x, start_y) {
         start_y -= 1;
         if !board.fits(piece, 0, start_x, start_y) {
-            return Reachability { parents, parent_ops, by_cells };
+            return Reachability {
+                parents,
+                parent_ops,
+                by_cells,
+            };
         }
     }
     let Some(start_index) = state_index(start_x, start_y, 0) else {
-        return Reachability { parents, parent_ops, by_cells };
+        return Reachability {
+            parents,
+            parent_ops,
+            by_cells,
+        };
     };
     visited[start_index] = true;
     queue.push_back(start_index);
-    record_placement(board, piece, 0, start_x, start_y, Spin::None, -1, -1, &mut recorded, &mut by_cells);
+    record_placement(
+        board,
+        piece,
+        0,
+        start_x,
+        start_y,
+        Spin::None,
+        -1,
+        -1,
+        &mut recorded,
+        &mut by_cells,
+    );
 
     while let Some(state) = queue.pop_front() {
         let (x, y, rot) = state_decode(state);
         for op in 0..7u8 {
-            let Some((next_rot, next_x, next_y, spin)) = apply_op(board, piece, rot, x, y, op) else { continue; };
-            let Some(next_state) = state_index(next_x, next_y, next_rot) else { continue; };
+            let Some((next_rot, next_x, next_y, spin)) = apply_op(board, piece, rot, x, y, op)
+            else {
+                continue;
+            };
+            let Some(next_state) = state_index(next_x, next_y, next_rot) else {
+                continue;
+            };
             if !visited[next_state] {
                 visited[next_state] = true;
                 parents[next_state] = state as i16;
                 parent_ops[next_state] = op;
                 queue.push_back(next_state);
             }
-            record_placement(board, piece, next_rot, next_x, next_y, spin, state as i16, op as i8, &mut recorded, &mut by_cells);
+            record_placement(
+                board,
+                piece,
+                next_rot,
+                next_x,
+                next_y,
+                spin,
+                state as i16,
+                op as i8,
+                &mut recorded,
+                &mut by_cells,
+            );
         }
     }
-    Reachability { parents, parent_ops, by_cells }
+    Reachability {
+        parents,
+        parent_ops,
+        by_cells,
+    }
 }
 
 fn record_placement(
@@ -704,19 +911,38 @@ fn record_placement(
     recorded: &mut [u8],
     by_cells: &mut HashMap<u64, Vec<ReachablePlacement>>,
 ) {
-    if board.fits(piece, rot, x, y + 1) { return; }
-    let Some(index) = state_index(x, y, rot) else { return; };
+    if board.fits(piece, rot, x, y + 1) {
+        return;
+    }
+    let Some(index) = state_index(x, y, rot) else {
+        return;
+    };
     let spin = classify_lock_spin(board, piece, rot, x, y, spin);
     let bit = 1u8 << spin.code();
-    if recorded[index] & bit != 0 { return; }
+    if recorded[index] & bit != 0 {
+        return;
+    }
     recorded[index] |= bit;
-    let placement = ReachablePlacement { x: x as i8, y: y as i8, rot, spin, prev, op };
+    let placement = ReachablePlacement {
+        x: x as i8,
+        y: y as i8,
+        rot,
+        spin,
+        prev,
+        op,
+    };
     let cells = placement_cells(piece, &placement);
-    by_cells.entry(cells_key_from_positions(cells)).or_default().push(placement);
+    by_cells
+        .entry(cells_key_from_positions(cells))
+        .or_default()
+        .push(placement);
 }
 
 fn get_reachability(board: &Board, piece: u8, shared: &SharedCaches) -> Arc<Reachability> {
-    let key = ReachabilityKey { rows: board.rows, piece };
+    let key = ReachabilityKey {
+        rows: board.rows,
+        piece,
+    };
     if let Ok(mut cache) = shared.reachability.lock() {
         if let Some(result) = cache.get(&key).cloned() {
             shared.reachability_hits.fetch_add(1, Ordering::Relaxed);
@@ -728,18 +954,26 @@ fn get_reachability(board: &Board, piece: u8, shared: &SharedCaches) -> Arc<Reac
     }
     shared.reachability_misses.fetch_add(1, Ordering::Relaxed);
     let computed = Arc::new(search_reachability(board, piece));
-    shared.placement_index_builds.fetch_add(1, Ordering::Relaxed);
+    shared
+        .placement_index_builds
+        .fetch_add(1, Ordering::Relaxed);
     if let Ok(mut cache) = shared.reachability.lock() {
-        if let Some(existing) = cache.get(&key).cloned() { return existing; }
+        if let Some(existing) = cache.get(&key).cloned() {
+            return existing;
+        }
         cache.insert(key, computed.clone());
         if cache.len() > MAX_REACHABILITY_ENTRIES {
-            if let Some(oldest) = cache.keys().next().copied() { cache.remove(&oldest); }
+            if let Some(oldest) = cache.keys().next().copied() {
+                cache.remove(&oldest);
+            }
         }
     }
     computed
 }
 
-fn difficult_clear(lines: usize, spin: Spin) -> bool { lines > 0 && (lines == 4 || spin.is_spin()) }
+fn difficult_clear(lines: usize, spin: Spin) -> bool {
+    lines > 0 && (lines == 4 || spin.is_spin())
+}
 
 // TETR.IO grants B2B credit for an All Clear regardless of whether its final
 // line clear is otherwise difficult. Keep this separate from difficult_clear:
@@ -770,7 +1004,6 @@ fn is_b2b_pc_terminal(board_is_empty: bool, b2b_valid: bool, has_b2b_credit: boo
 fn is_quad_pc_terminal(board_is_empty: bool, piece_type: u8, lines: usize) -> bool {
     board_is_empty && is_quad_end_step(piece_type, lines)
 }
-
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct StateKey {
@@ -861,14 +1094,39 @@ fn solve_layout<N: Fn(usize)>(
     let mut pieces = Vec::with_capacity(layout.placements.len());
     let mut valid = !layout.placements.is_empty() && layout.placements.len() <= 10;
     for placement in &layout.placements {
-        let Some(piece_id) = placement.piece_type.chars().next().and_then(piece_id) else { valid = false; break; };
-        if placement.cells.len() != 4 { valid = false; break; }
-        let cells = [placement.cells[0], placement.cells[1], placement.cells[2], placement.cells[3]];
-        if cells.iter().any(|[x,y]| *x < 0 || *x >= WIDTH as i32 || *y < 0 || *y >= 64) { valid = false; break; }
+        let Some(piece_id) = placement.piece_type.chars().next().and_then(piece_id) else {
+            valid = false;
+            break;
+        };
+        if placement.cells.len() != 4 {
+            valid = false;
+            break;
+        }
+        let cells = [
+            placement.cells[0],
+            placement.cells[1],
+            placement.cells[2],
+            placement.cells[3],
+        ];
+        if cells
+            .iter()
+            .any(|[x, y]| *x < 0 || *x >= WIDTH as i32 || *y < 0 || *y >= 64)
+        {
+            valid = false;
+            break;
+        }
         pieces.push((piece_id, cells));
     }
     if !valid {
-        return LayoutCompletion { index: 0, nodes: 0, layout_complete: true, incomplete: false, timed_out: false, cancelled: false, results: Vec::new() };
+        return LayoutCompletion {
+            index: 0,
+            nodes: 0,
+            layout_complete: true,
+            incomplete: false,
+            timed_out: false,
+            cancelled: false,
+            results: Vec::new(),
+        };
     }
 
     let mut solver = LayoutSolver {
@@ -883,7 +1141,13 @@ fn solve_layout<N: Fn(usize)>(
         queue_config,
         shared,
         on_nodes: &on_nodes,
-        found: FoundSolutions { b2b: Vec::new(), quad: Vec::new(), combo: Vec::new(), path_no_clear: false, path_classification_steps: None },
+        found: FoundSolutions {
+            b2b: Vec::new(),
+            quad: Vec::new(),
+            combo: Vec::new(),
+            path_no_clear: false,
+            path_classification_steps: None,
+        },
         seen_simple: HashSet::new(),
         seen_combo_prefixes: HashMap::new(),
         combo_seen: HashSet::new(),
@@ -893,27 +1157,69 @@ fn solve_layout<N: Fn(usize)>(
     };
     let board = Board::from_layout(layout);
     let mut origins = vec![-1i16; HEIGHT];
-    for fy in 0..VISIBLE_ROWS { origins[fy] = fy as i16; }
+    for fy in 0..VISIBLE_ROWS {
+        origins[fy] = fy as i16;
+    }
     let all_mask = (1u16 << solver.pieces.len()) - 1;
     let mut steps = Vec::with_capacity(solver.pieces.len());
-    let _ = solver.visit(board, origins, all_mask, &mut steps, true, false, false, true, 0, String::new(), String::new());
+    let _ = solver.visit(
+        board,
+        origins,
+        all_mask,
+        &mut steps,
+        true,
+        false,
+        false,
+        true,
+        0,
+        String::new(),
+        String::new(),
+    );
     let remainder = solver.nodes % 256;
-    if remainder > 0 { (solver.on_nodes)(remainder); }
+    if remainder > 0 {
+        (solver.on_nodes)(remainder);
+    }
 
     let was_cancelled = cancelled.load(Ordering::Relaxed);
-    let incomplete = (solver.capped || solver.timed_out || (Instant::now() >= deadline && !was_cancelled)) && !was_cancelled;
+    let incomplete =
+        (solver.capped || solver.timed_out || (Instant::now() >= deadline && !was_cancelled))
+            && !was_cancelled;
     let mut results = Vec::new();
     let b2b_limit_reached = solver.found.b2b.len() >= B2B_LIMIT;
     let quad_limit_reached = solver.found.quad.len() >= QUAD_LIMIT;
     let combo_limit_reached = solver.found.combo.len() >= COMBO_LIMIT;
     for steps in solver.found.b2b {
-        results.push(WorkoutFound { kind: "b2b".into(), code: layout.code.clone(), steps, nodes: solver.nodes, no_line_clear: None, signature: None, variant_limit_reached: b2b_limit_reached });
+        results.push(WorkoutFound {
+            kind: "b2b".into(),
+            code: layout.code.clone(),
+            steps,
+            nodes: solver.nodes,
+            no_line_clear: None,
+            signature: None,
+            variant_limit_reached: b2b_limit_reached,
+        });
     }
     for steps in solver.found.quad {
-        results.push(WorkoutFound { kind: "iQuad".into(), code: layout.code.clone(), steps, nodes: solver.nodes, no_line_clear: None, signature: None, variant_limit_reached: quad_limit_reached });
+        results.push(WorkoutFound {
+            kind: "iQuad".into(),
+            code: layout.code.clone(),
+            steps,
+            nodes: solver.nodes,
+            no_line_clear: None,
+            signature: None,
+            variant_limit_reached: quad_limit_reached,
+        });
     }
     for steps in solver.found.combo {
-        results.push(WorkoutFound { kind: "combo".into(), code: layout.code.clone(), steps, nodes: solver.nodes, no_line_clear: None, signature: None, variant_limit_reached: combo_limit_reached });
+        results.push(WorkoutFound {
+            kind: "combo".into(),
+            code: layout.code.clone(),
+            steps,
+            nodes: solver.nodes,
+            no_line_clear: None,
+            signature: None,
+            variant_limit_reached: combo_limit_reached,
+        });
     }
     if want_path_classification {
         // Some(true) means a valid no-clear-before-final order was found.
@@ -932,7 +1238,11 @@ fn solve_layout<N: Fn(usize)>(
             steps: solver.found.path_classification_steps.unwrap_or_default(),
             nodes: solver.nodes,
             no_line_clear,
-            signature: if layout.signature.is_empty() { None } else { Some(layout.signature.clone()) },
+            signature: if layout.signature.is_empty() {
+                None
+            } else {
+                Some(layout.signature.clone())
+            },
             variant_limit_reached: false,
         });
     }
@@ -956,14 +1266,20 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
     }
 
     fn queue_order_can_build(&mut self, order: &str) -> bool {
-        if self.queue_config.is_none() || order.is_empty() { return true; }
+        if self.queue_config.is_none() || order.is_empty() {
+            return true;
+        }
         if let Ok(cache) = self.shared.queue_orders.lock() {
-            if let Some(value) = cache.get(order).copied() { return value; }
+            if let Some(value) = cache.get(order).copied() {
+                return value;
+            }
         }
         let value = queue_order_can_build(order, self.queue_config.unwrap());
         if let Ok(mut cache) = self.shared.queue_orders.lock() {
             if cache.len() >= MAX_QUEUE_CACHE_ENTRIES && !cache.contains_key(order) {
-                if let Some(key) = cache.keys().next().cloned() { cache.remove(&key); }
+                if let Some(key) = cache.keys().next().cloned() {
+                    cache.remove(&key);
+                }
             }
             cache.insert(order.to_string(), value);
         }
@@ -984,18 +1300,32 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         queue_order: String,
         placement_order: String,
     ) -> bool {
-        if self.cancelled.load(Ordering::Relaxed) { return true; }
-        if Instant::now() >= self.deadline { self.timed_out = true; return true; }
+        if self.cancelled.load(Ordering::Relaxed) {
+            return true;
+        }
+        if Instant::now() >= self.deadline {
+            self.timed_out = true;
+            return true;
+        }
 
         let last_step = steps.last();
         let prior_clear = if remaining_mask == 0 {
-            steps.iter().take(steps.len().saturating_sub(1)).any(|step| step.lines > 0)
+            steps
+                .iter()
+                .take(steps.len().saturating_sub(1))
+                .any(|step| step.lines > 0)
         } else {
             steps.iter().any(|step| step.lines > 0)
         };
         let quad_terminal = if self.want_quad && remaining_mask == 0 {
-            Some(last_step.map(|s| is_quad_end_step(s.piece_type, s.lines)).unwrap_or(false))
-        } else { None };
+            Some(
+                last_step
+                    .map(|s| is_quad_end_step(s.piece_type, s.lines))
+                    .unwrap_or(false),
+            )
+        } else {
+            None
+        };
         let state_key = StateKey {
             rows: current_board.rows,
             origins: origins.clone(),
@@ -1006,45 +1336,78 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
             combo_started,
             combo_valid,
             quad_terminal,
-            queue_order: if self.queue_config.is_some() { queue_order.clone() } else { String::new() },
-            placement_order: if self.want_b2b || self.want_quad || self.want_combo { placement_order.clone() } else { String::new() },
+            queue_order: if self.queue_config.is_some() {
+                queue_order.clone()
+            } else {
+                String::new()
+            },
+            placement_order: if self.want_b2b || self.want_quad || self.want_combo {
+                placement_order.clone()
+            } else {
+                String::new()
+            },
         };
 
-        let keep_combo_history = self.want_combo && self.found.combo.len() < COMBO_LIMIT && !(combo_started && !combo_valid);
+        let keep_combo_history = self.want_combo
+            && self.found.combo.len() < COMBO_LIMIT
+            && !(combo_started && !combo_valid);
         if keep_combo_history {
-            let prefixes = self.seen_combo_prefixes.entry(state_key.clone()).or_default();
-            if prefixes.contains(&combo_order_code) || prefixes.len() >= COMBO_LIMIT { return false; }
+            let prefixes = self
+                .seen_combo_prefixes
+                .entry(state_key.clone())
+                .or_default();
+            if prefixes.contains(&combo_order_code) || prefixes.len() >= COMBO_LIMIT {
+                return false;
+            }
             prefixes.insert(combo_order_code);
         } else if !self.seen_simple.insert(state_key) {
             return false;
         }
 
         self.nodes += 1;
-        if self.nodes % 256 == 0 { (self.on_nodes)(256); }
-        if self.nodes > self.node_limit { self.capped = true; return true; }
+        if self.nodes % 256 == 0 {
+            (self.on_nodes)(256);
+        }
+        if self.nodes > self.node_limit {
+            self.capped = true;
+            return true;
+        }
 
         let mut remaining_i = false;
         if self.want_quad && self.found.quad.len() < QUAD_LIMIT {
             for i in 0..self.pieces.len() {
-                if remaining_mask & (1 << i) != 0 && self.pieces[i].0 == 1 { remaining_i = true; break; }
+                if remaining_mask & (1 << i) != 0 && self.pieces[i].0 == 1 {
+                    remaining_i = true;
+                    break;
+                }
             }
         }
-        let b2b_still_possible = !self.want_b2b || self.found.b2b.len() >= B2B_LIMIT || b2b_still_valid;
-        let quad_still_possible = !self.want_quad || self.found.quad.len() >= QUAD_LIMIT || remaining_i;
-        let combo_still_possible = !self.want_combo || self.found.combo.len() >= COMBO_LIMIT || !(combo_started && !combo_valid);
-        if !b2b_still_possible && !quad_still_possible && !combo_still_possible { return false; }
+        let b2b_still_possible =
+            !self.want_b2b || self.found.b2b.len() >= B2B_LIMIT || b2b_still_valid;
+        let quad_still_possible =
+            !self.want_quad || self.found.quad.len() >= QUAD_LIMIT || remaining_i;
+        let combo_still_possible = !self.want_combo
+            || self.found.combo.len() >= COMBO_LIMIT
+            || !(combo_started && !combo_valid);
+        if !b2b_still_possible && !quad_still_possible && !combo_still_possible {
+            return false;
+        }
 
         if remaining_mask == 0 {
             // Every second-layer filter starts from a Unique Path result and
             // must preserve that result's Perfect Clear endpoint. Do not accept
             // B2B / Quad orders that merely place the same pieces but leave cells.
             let final_frame_is_pc = steps.last().map(|step| step.all_clear).unwrap_or(false);
-            if !current_board.is_empty() || !final_frame_is_pc { return self.is_done(); }
+            if !current_board.is_empty() || !final_frame_is_pc {
+                return self.is_done();
+            }
 
             // Check the complete order against queue/hold/bag information only
             // at the terminal PC. We deliberately do not prune prefixes: all
             // geometric placement permutations are explored first.
-            if !self.queue_order_can_build(&queue_order) { return self.is_done(); }
+            if !self.queue_order_can_build(&queue_order) {
+                return self.is_done();
+            }
 
             // Hidden Unique/Minimal grouping pass: a target layout qualifies
             // as "No line clear" when at least one queue-compatible placement
@@ -1073,13 +1436,17 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 }
             }
             // B2B: retain the continuous difficult-clear requirement and the PC endpoint.
-            if self.want_b2b && self.found.b2b.len() < B2B_LIMIT
-                && is_b2b_pc_terminal(current_board.is_empty(), b2b_still_valid, has_b2b_credit) {
+            if self.want_b2b
+                && self.found.b2b.len() < B2B_LIMIT
+                && is_b2b_pc_terminal(current_board.is_empty(), b2b_still_valid, has_b2b_credit)
+            {
                 self.found.b2b.push(materialize_steps(steps));
             }
             // Combo: continuous line clears ending in the same PC.
             if self.want_combo && combo_started && combo_valid {
-                if !self.combo_seen.contains(&combo_order_code) && self.found.combo.len() < COMBO_LIMIT {
+                if !self.combo_seen.contains(&combo_order_code)
+                    && self.found.combo.len() < COMBO_LIMIT
+                {
                     self.combo_seen.insert(combo_order_code);
                     self.found.combo.push(materialize_steps(steps));
                 }
@@ -1100,7 +1467,9 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
         let mut visit_reachability: [Option<Arc<Reachability>>; 7] = std::array::from_fn(|_| None);
         for i in 0..self.pieces.len() {
             let bit = 1u16 << i;
-            if remaining_mask & bit == 0 { continue; }
+            if remaining_mask & bit == 0 {
+                continue;
+            }
             let (target_type, target_cells) = self.pieces[i];
             let mut mapped = [(0i32, 0i32); 4];
             let mut valid_target = true;
@@ -1108,11 +1477,19 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 let x = target_cells[j][0];
                 let original_fy = target_cells[j][1] as usize;
                 let current_fy = origin_to_current.get(original_fy).copied().unwrap_or(-1);
-                if current_fy < 0 { valid_target = false; break; }
+                if current_fy < 0 {
+                    valid_target = false;
+                    break;
+                }
                 mapped[j] = (x, HEIGHT as i32 - 1 - current_fy as i32);
-                if current_board.blocked(mapped[j].0, mapped[j].1) { valid_target = false; break; }
+                if current_board.blocked(mapped[j].0, mapped[j].1) {
+                    valid_target = false;
+                    break;
+                }
             }
-            if !valid_target { continue; }
+            if !valid_target {
+                continue;
+            }
             let wanted_key = cells_key_from_positions(mapped);
             let reach_index = target_type.saturating_sub(1) as usize;
             let reachability = if let Some(cached) = &visit_reachability[reach_index] {
@@ -1122,26 +1499,54 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 visit_reachability[reach_index] = Some(computed.clone());
                 computed
             };
-            let Some(matches) = reachability.by_cells.get(&wanted_key) else { continue; };
+            let Some(matches) = reachability.by_cells.get(&wanted_key) else {
+                continue;
+            };
             for placement in matches {
                 let mut next_board = current_board.clone();
-                next_board.place(target_type, placement.rot, placement.x as i32, placement.y as i32);
+                next_board.place(
+                    target_type,
+                    placement.rot,
+                    placement.x as i32,
+                    placement.y as i32,
+                );
                 let full_rows = next_board.full_rows();
                 let lines = next_board.clear_lines();
                 let all_clear = next_board.is_empty();
                 let is_difficult = difficult_clear(lines, placement.spin);
                 let qualifies_for_b2b = b2b_qualifying_clear(lines, placement.spin, all_clear);
-                let next_b2b_valid = b2b_still_valid && b2b_chain_survives_clear(lines, placement.spin, all_clear);
+                let next_b2b_valid =
+                    b2b_still_valid && b2b_chain_survives_clear(lines, placement.spin, all_clear);
                 let next_origins = update_origins(&origins, &full_rows);
-                let bottom_y = mapped.iter().map(|(_,y)| *y).max().unwrap_or(0);
-                let quad_finish = self.want_quad && remaining_mask == bit && is_quad_end_step(target_type, lines);
-                let ordinary_combo_clear = if self.want_combo && lines > 0 && !is_difficult { 1000 } else { 0 };
+                let bottom_y = mapped.iter().map(|(_, y)| *y).max().unwrap_or(0);
+                let quad_finish =
+                    self.want_quad && remaining_mask == bit && is_quad_end_step(target_type, lines);
+                let ordinary_combo_clear = if self.want_combo && lines > 0 && !is_difficult {
+                    1000
+                } else {
+                    0
+                };
                 let difficulty_score = if self.want_combo && !self.want_b2b {
-                    if is_difficult { 1 } else { 0 }
-                } else if is_difficult { 20 } else { 0 };
-                let score = (if quad_finish { 10_000 } else { 0 }) + ordinary_combo_clear + difficulty_score
-                    + (if placement.spin.is_spin() { 5 } else { 0 }) + bottom_y * 2
-                    - (if target_type == 1 && self.want_quad && remaining_mask != bit { 4 } else { 0 });
+                    if is_difficult {
+                        1
+                    } else {
+                        0
+                    }
+                } else if is_difficult {
+                    20
+                } else {
+                    0
+                };
+                let score = (if quad_finish { 10_000 } else { 0 })
+                    + ordinary_combo_clear
+                    + difficulty_score
+                    + (if placement.spin.is_spin() { 5 } else { 0 })
+                    + bottom_y * 2
+                    - (if target_type == 1 && self.want_quad && remaining_mask != bit {
+                        4
+                    } else {
+                        0
+                    });
                 let next_combo_started = combo_started || lines > 0;
                 let next_combo_valid = combo_valid && !(combo_started && lines == 0);
                 let step = Step {
@@ -1190,20 +1595,35 @@ impl<'a, N: Fn(usize)> LayoutSolver<'a, N> {
                 next_placement_order,
             );
             steps.pop();
-            if stop || self.is_done() { return true; }
-            if self.cancelled.load(Ordering::Relaxed) || self.timed_out || self.capped { return true; }
+            if stop || self.is_done() {
+                return true;
+            }
+            if self.cancelled.load(Ordering::Relaxed) || self.timed_out || self.capped {
+                return true;
+            }
         }
         false
     }
 }
 
 fn update_origins(origins: &[i16], full_rows: &[usize]) -> Vec<i16> {
-    if full_rows.is_empty() { return origins.to_vec(); }
-    let cleared_fumen_rows = full_rows.iter().map(|y| HEIGHT - 1 - *y).collect::<HashSet<_>>();
-    let mut next = origins.iter().enumerate().filter_map(|(fy, origin)| (!cleared_fumen_rows.contains(&fy)).then_some(*origin)).collect::<Vec<_>>();
+    if full_rows.is_empty() {
+        return origins.to_vec();
+    }
+    let cleared_fumen_rows = full_rows
+        .iter()
+        .map(|y| HEIGHT - 1 - *y)
+        .collect::<HashSet<_>>();
+    let mut next = origins
+        .iter()
+        .enumerate()
+        .filter_map(|(fy, origin)| (!cleared_fumen_rows.contains(&fy)).then_some(*origin))
+        .collect::<Vec<_>>();
     let mut next_origin = VISIBLE_ROWS as i16;
     for value in origins {
-        if *value >= VISIBLE_ROWS as i16 { next_origin = next_origin.max(*value + 1); }
+        if *value >= VISIBLE_ROWS as i16 {
+            next_origin = next_origin.max(*value + 1);
+        }
     }
     while next.len() < HEIGHT {
         next.push(next_origin);
@@ -1213,35 +1633,48 @@ fn update_origins(origins: &[i16], full_rows: &[usize]) -> Vec<i16> {
 }
 
 fn materialize_steps(steps: &[Step]) -> Vec<WorkoutFrame> {
-    steps.iter().map(|step| {
-        let mut field_rows = Vec::with_capacity(VISIBLE_ROWS);
-        for fy in 0..VISIBLE_ROWS {
-            let y = HEIGHT - 1 - fy;
-            let mut row = Vec::with_capacity(WIDTH);
-            for x in 0..WIDTH {
-                let value = step.board.cells[y * WIDTH + x];
-                row.push(if value == 0 { String::new() } else { piece_char(value).to_string() });
+    steps
+        .iter()
+        .map(|step| {
+            let mut field_rows = Vec::with_capacity(VISIBLE_ROWS);
+            for fy in 0..VISIBLE_ROWS {
+                let y = HEIGHT - 1 - fy;
+                let mut row = Vec::with_capacity(WIDTH);
+                for x in 0..WIDTH {
+                    let value = step.board.cells[y * WIDTH + x];
+                    row.push(if value == 0 {
+                        String::new()
+                    } else {
+                        piece_char(value).to_string()
+                    });
+                }
+                field_rows.push(row);
             }
-            field_rows.push(row);
-        }
-        let cells = placement_cells(step.piece_type, &step.placement)
-            .iter().map(|(x,y)| [*x, HEIGHT as i32 - 1 - *y]).collect();
-        WorkoutFrame {
-            piece_type: piece_char(step.piece_type).to_string(),
-            target_index: step.target_index,
-            lines: step.lines,
-            spin: step.spin.as_str().to_string(),
-            path: step.reachability.path_to(&step.placement),
-            all_clear: step.all_clear,
-            field_rows,
-            cells,
-        }
-    }).collect()
+            let cells = placement_cells(step.piece_type, &step.placement)
+                .iter()
+                .map(|(x, y)| [*x, HEIGHT as i32 - 1 - *y])
+                .collect();
+            WorkoutFrame {
+                piece_type: piece_char(step.piece_type).to_string(),
+                target_index: step.target_index,
+                lines: step.lines,
+                spin: step.spin.as_str().to_string(),
+                path: step.reachability.path_to(&step.placement),
+                all_clear: step.all_clear,
+                field_rows,
+                cells,
+            }
+        })
+        .collect()
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-enum QueueStage { Current, Next, Third, Done }
+enum QueueStage {
+    Current,
+    Next,
+    Third,
+    Done,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct QueueState {
@@ -1260,7 +1693,11 @@ fn normalized_piece(value: &str) -> Option<char> {
 }
 
 fn queue_order_can_build(order: &str, config: &QueueCheckConfig) -> bool {
-    let mut queue = config.queue.iter().filter_map(|s| normalized_piece(s)).collect::<Vec<_>>();
+    let mut queue = config
+        .queue
+        .iter()
+        .filter_map(|s| normalized_piece(s))
+        .collect::<Vec<_>>();
     let mut queue_boundary = config.boundary;
     let mut active = '*';
     if let Some(current) = config.current.as_deref().and_then(normalized_piece) {
@@ -1273,12 +1710,30 @@ fn queue_order_can_build(order: &str, config: &QueueCheckConfig) -> bool {
         queue_boundary = 0;
     }
     queue_boundary = queue_boundary.min(queue.len());
-    let next_bag_pool = BAG_ORDER.iter().copied().filter(|p| !config.next_bag_known.iter().filter_map(|s| normalized_piece(s)).any(|known| known == *p)).collect::<Vec<_>>();
+    let next_bag_pool = BAG_ORDER
+        .iter()
+        .copied()
+        .filter(|p| {
+            !config
+                .next_bag_known
+                .iter()
+                .filter_map(|s| normalized_piece(s))
+                .any(|known| known == *p)
+        })
+        .collect::<Vec<_>>();
     let initial = QueueState {
         active,
-        hold: config.hold.as_deref().and_then(normalized_piece).unwrap_or('\0'),
+        hold: config
+            .hold
+            .as_deref()
+            .and_then(normalized_piece)
+            .unwrap_or('\0'),
         qi: 0,
-        pool: config.current_remaining.iter().filter_map(|s| normalized_piece(s)).collect(),
+        pool: config
+            .current_remaining
+            .iter()
+            .filter_map(|s| normalized_piece(s))
+            .collect(),
         stage: QueueStage::Current,
         next_left: config.unknown_next_count,
         third_left: config.third_bag_count,
@@ -1288,43 +1743,127 @@ fn queue_order_can_build(order: &str, config: &QueueCheckConfig) -> bool {
         let mut next = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |state: QueueState| {
-            if seen.insert(state.clone()) { next.push(state); }
+            if seen.insert(state.clone()) {
+                next.push(state);
+            }
         };
         for state in &states {
             // Place the currently active piece.
             if state.active == wanted {
-                for n in advance_queue(state.hold, state.qi, &state.pool, state.stage, state.next_left, state.third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                for n in advance_queue(
+                    state.hold,
+                    state.qi,
+                    &state.pool,
+                    state.stage,
+                    state.next_left,
+                    state.third_left,
+                    &queue,
+                    queue_boundary,
+                    &next_bag_pool,
+                ) {
+                    add(n);
+                }
             } else if state.active == '*' && state.pool.contains(&wanted) {
                 let remaining = without_piece(&state.pool, wanted);
-                let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
-                for n in advance_queue(state.hold, state.qi, &remaining, state.stage, next_left, third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                let (next_left, third_left) =
+                    consume_unknown(state.stage, state.next_left, state.third_left);
+                for n in advance_queue(
+                    state.hold,
+                    state.qi,
+                    &remaining,
+                    state.stage,
+                    next_left,
+                    third_left,
+                    &queue,
+                    queue_boundary,
+                    &next_bag_pool,
+                ) {
+                    add(n);
+                }
             }
-            if !config.allow_hold { continue; }
+            if !config.allow_hold {
+                continue;
+            }
 
             // Swap with the currently held piece.
             if state.hold == wanted {
                 if state.active == '*' {
                     for stored in &state.pool {
                         let remaining = without_piece(&state.pool, *stored);
-                        let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
-                        for n in advance_queue(*stored, state.qi, &remaining, state.stage, next_left, third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                        let (next_left, third_left) =
+                            consume_unknown(state.stage, state.next_left, state.third_left);
+                        for n in advance_queue(
+                            *stored,
+                            state.qi,
+                            &remaining,
+                            state.stage,
+                            next_left,
+                            third_left,
+                            &queue,
+                            queue_boundary,
+                            &next_bag_pool,
+                        ) {
+                            add(n);
+                        }
                     }
                 } else if state.active != '\0' && state.active != '*' {
-                    for n in advance_queue(state.active, state.qi, &state.pool, state.stage, state.next_left, state.third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                    for n in advance_queue(
+                        state.active,
+                        state.qi,
+                        &state.pool,
+                        state.stage,
+                        state.next_left,
+                        state.third_left,
+                        &queue,
+                        queue_boundary,
+                        &next_bag_pool,
+                    ) {
+                        add(n);
+                    }
                 }
             }
 
             // Hold the active piece and take the wanted next queue piece.
-            if state.hold == '\0' && state.qi < queue.len() && queue[state.qi] == wanted
-                && !(state.stage == QueueStage::Current && state.qi >= queue_boundary && !state.pool.is_empty()) {
+            if state.hold == '\0'
+                && state.qi < queue.len()
+                && queue[state.qi] == wanted
+                && !(state.stage == QueueStage::Current
+                    && state.qi >= queue_boundary
+                    && !state.pool.is_empty())
+            {
                 if state.active == '*' {
                     for stored in &state.pool {
                         let remaining = without_piece(&state.pool, *stored);
-                        let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
-                        for n in advance_queue(*stored, state.qi + 1, &remaining, state.stage, next_left, third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                        let (next_left, third_left) =
+                            consume_unknown(state.stage, state.next_left, state.third_left);
+                        for n in advance_queue(
+                            *stored,
+                            state.qi + 1,
+                            &remaining,
+                            state.stage,
+                            next_left,
+                            third_left,
+                            &queue,
+                            queue_boundary,
+                            &next_bag_pool,
+                        ) {
+                            add(n);
+                        }
                     }
                 } else if state.active != '\0' && state.active != '*' {
-                    for n in advance_queue(state.active, state.qi + 1, &state.pool, state.stage, state.next_left, state.third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                    for n in advance_queue(
+                        state.active,
+                        state.qi + 1,
+                        &state.pool,
+                        state.stage,
+                        state.next_left,
+                        state.third_left,
+                        &queue,
+                        queue_boundary,
+                        &next_bag_pool,
+                    ) {
+                        add(n);
+                    }
                 }
             }
 
@@ -1338,13 +1877,25 @@ fn queue_order_can_build(order: &str, config: &QueueCheckConfig) -> bool {
             if state.hold == '\0' && state.active == '*' {
                 for stored in &state.pool {
                     let remaining = without_piece(&state.pool, *stored);
-                    let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
+                    let (next_left, third_left) =
+                        consume_unknown(state.stage, state.next_left, state.third_left);
                     for after_hold in advance_queue(
-                        *stored, state.qi, &remaining, state.stage, next_left, third_left,
-                        &queue, queue_boundary, &next_bag_pool,
+                        *stored,
+                        state.qi,
+                        &remaining,
+                        state.stage,
+                        next_left,
+                        third_left,
+                        &queue,
+                        queue_boundary,
+                        &next_bag_pool,
                     ) {
                         for n in place_active_piece(
-                            &after_hold, wanted, &queue, queue_boundary, &next_bag_pool,
+                            &after_hold,
+                            wanted,
+                            &queue,
+                            queue_boundary,
+                            &next_bag_pool,
                         ) {
                             add(n);
                         }
@@ -1353,23 +1904,41 @@ fn queue_order_can_build(order: &str, config: &QueueCheckConfig) -> bool {
             }
 
             // Keep a known active piece and draw the wanted piece directly from an unknown bag.
-            if state.hold == '\0' && state.active != '\0' && state.active != '*' && state.qi >= queue.len()
+            if state.hold == '\0'
+                && state.active != '\0'
+                && state.active != '*'
+                && state.qi >= queue.len()
                 && state.pool.contains(&wanted)
                 && ((state.stage == QueueStage::Current && state.qi >= queue_boundary)
                     || (state.stage == QueueStage::Next && state.next_left > 0)
-                    || (state.stage == QueueStage::Third && state.third_left > 0)) {
+                    || (state.stage == QueueStage::Third && state.third_left > 0))
+            {
                 let remaining = without_piece(&state.pool, wanted);
-                let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
-                for n in advance_queue(state.active, state.qi, &remaining, state.stage, next_left, third_left, &queue, queue_boundary, &next_bag_pool) { add(n); }
+                let (next_left, third_left) =
+                    consume_unknown(state.stage, state.next_left, state.third_left);
+                for n in advance_queue(
+                    state.active,
+                    state.qi,
+                    &remaining,
+                    state.stage,
+                    next_left,
+                    third_left,
+                    &queue,
+                    queue_boundary,
+                    &next_bag_pool,
+                ) {
+                    add(n);
+                }
             }
         }
         drop(add);
         states = next;
-        if states.is_empty() { return false; }
+        if states.is_empty() {
+            return false;
+        }
     }
     !states.is_empty()
 }
-
 
 // Try to lock `wanted` from a concrete active piece or from an unknown-bag
 // active piece. Returns the queue states after that lock and its following draw.
@@ -1384,16 +1953,31 @@ fn place_active_piece(
 ) -> Vec<QueueState> {
     if state.active == wanted {
         return advance_queue(
-            state.hold, state.qi, &state.pool, state.stage,
-            state.next_left, state.third_left, queue, queue_boundary, next_bag_pool,
+            state.hold,
+            state.qi,
+            &state.pool,
+            state.stage,
+            state.next_left,
+            state.third_left,
+            queue,
+            queue_boundary,
+            next_bag_pool,
         );
     }
     if state.active == '*' && state.pool.contains(&wanted) {
         let remaining = without_piece(&state.pool, wanted);
-        let (next_left, third_left) = consume_unknown(state.stage, state.next_left, state.third_left);
+        let (next_left, third_left) =
+            consume_unknown(state.stage, state.next_left, state.third_left);
         return advance_queue(
-            state.hold, state.qi, &remaining, state.stage,
-            next_left, third_left, queue, queue_boundary, next_bag_pool,
+            state.hold,
+            state.qi,
+            &remaining,
+            state.stage,
+            next_left,
+            third_left,
+            queue,
+            queue_boundary,
+            next_bag_pool,
         );
     }
     Vec::new()
@@ -1401,9 +1985,17 @@ fn place_active_piece(
 
 fn without_piece(pool: &[char], piece: char) -> Vec<char> {
     let mut removed = false;
-    pool.iter().copied().filter(|p| {
-        if *p == piece && !removed { removed = true; false } else { true }
-    }).collect()
+    pool.iter()
+        .copied()
+        .filter(|p| {
+            if *p == piece && !removed {
+                removed = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect()
 }
 
 fn consume_unknown(stage: QueueStage, next_left: usize, third_left: usize) -> (usize, usize) {
@@ -1425,39 +2017,124 @@ fn advance_queue(
     queue_boundary: usize,
     next_bag_pool: &[char],
 ) -> Vec<QueueState> {
-    let done = || QueueState { active: '\0', hold, qi, pool: Vec::new(), stage: QueueStage::Done, next_left, third_left };
+    let done = || QueueState {
+        active: '\0',
+        hold,
+        qi,
+        pool: Vec::new(),
+        stage: QueueStage::Done,
+        next_left,
+        third_left,
+    };
     match stage {
         QueueStage::Current => {
             if qi < queue_boundary {
-                vec![QueueState { active: queue[qi], hold, qi: qi + 1, pool: pool.to_vec(), stage, next_left, third_left }]
+                vec![QueueState {
+                    active: queue[qi],
+                    hold,
+                    qi: qi + 1,
+                    pool: pool.to_vec(),
+                    stage,
+                    next_left,
+                    third_left,
+                }]
             } else if !pool.is_empty() {
-                vec![QueueState { active: '*', hold, qi, pool: pool.to_vec(), stage, next_left, third_left }]
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: pool.to_vec(),
+                    stage,
+                    next_left,
+                    third_left,
+                }]
             } else if qi < queue.len() {
-                vec![QueueState { active: queue[qi], hold, qi: qi + 1, pool: next_bag_pool.to_vec(), stage: QueueStage::Next, next_left, third_left }]
+                vec![QueueState {
+                    active: queue[qi],
+                    hold,
+                    qi: qi + 1,
+                    pool: next_bag_pool.to_vec(),
+                    stage: QueueStage::Next,
+                    next_left,
+                    third_left,
+                }]
             } else if next_left > 0 {
-                vec![QueueState { active: '*', hold, qi, pool: next_bag_pool.to_vec(), stage: QueueStage::Next, next_left, third_left }]
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: next_bag_pool.to_vec(),
+                    stage: QueueStage::Next,
+                    next_left,
+                    third_left,
+                }]
             } else if third_left > 0 {
-                vec![QueueState { active: '*', hold, qi, pool: BAG_ORDER.to_vec(), stage: QueueStage::Third, next_left, third_left }]
-            } else { vec![done()] }
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: BAG_ORDER.to_vec(),
+                    stage: QueueStage::Third,
+                    next_left,
+                    third_left,
+                }]
+            } else {
+                vec![done()]
+            }
         }
         QueueStage::Next => {
             if qi < queue.len() {
-                vec![QueueState { active: queue[qi], hold, qi: qi + 1, pool: pool.to_vec(), stage, next_left, third_left }]
+                vec![QueueState {
+                    active: queue[qi],
+                    hold,
+                    qi: qi + 1,
+                    pool: pool.to_vec(),
+                    stage,
+                    next_left,
+                    third_left,
+                }]
             } else if next_left > 0 && !pool.is_empty() {
-                vec![QueueState { active: '*', hold, qi, pool: pool.to_vec(), stage, next_left, third_left }]
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: pool.to_vec(),
+                    stage,
+                    next_left,
+                    third_left,
+                }]
             } else if third_left > 0 {
-                vec![QueueState { active: '*', hold, qi, pool: BAG_ORDER.to_vec(), stage: QueueStage::Third, next_left, third_left }]
-            } else { vec![done()] }
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: BAG_ORDER.to_vec(),
+                    stage: QueueStage::Third,
+                    next_left,
+                    third_left,
+                }]
+            } else {
+                vec![done()]
+            }
         }
         QueueStage::Third => {
             if third_left > 0 && !pool.is_empty() {
-                vec![QueueState { active: '*', hold, qi, pool: pool.to_vec(), stage, next_left, third_left }]
-            } else { vec![done()] }
+                vec![QueueState {
+                    active: '*',
+                    hold,
+                    qi,
+                    pool: pool.to_vec(),
+                    stage,
+                    next_left,
+                    third_left,
+                }]
+            } else {
+                vec![done()]
+            }
         }
         QueueStage::Done => vec![done()],
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1465,30 +2142,56 @@ mod tests {
 
     #[test]
     fn selected_extended_filters_are_isolated_search_modes() {
-        let kinds = ["b2b", "iQuad", "combo"].into_iter().collect::<HashSet<_>>();
-        let modes = [SearchMode::PathClass, SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
+        let kinds = ["b2b", "iQuad", "combo"]
             .into_iter()
-            .filter(|mode| match mode {
-                SearchMode::PathClass => true,
-                SearchMode::B2b => kinds.contains("b2b"),
-                SearchMode::Quad => kinds.contains("iQuad"),
-                SearchMode::Combo => kinds.contains("combo"),
-            })
-            .collect::<Vec<_>>();
+            .collect::<HashSet<_>>();
+        let modes = [
+            SearchMode::PathClass,
+            SearchMode::B2b,
+            SearchMode::Quad,
+            SearchMode::Combo,
+        ]
+        .into_iter()
+        .filter(|mode| match mode {
+            SearchMode::PathClass => true,
+            SearchMode::B2b => kinds.contains("b2b"),
+            SearchMode::Quad => kinds.contains("iQuad"),
+            SearchMode::Combo => kinds.contains("combo"),
+        })
+        .collect::<Vec<_>>();
 
-        assert_eq!(modes, vec![SearchMode::PathClass, SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]);
+        assert_eq!(
+            modes,
+            vec![
+                SearchMode::PathClass,
+                SearchMode::B2b,
+                SearchMode::Quad,
+                SearchMode::Combo
+            ]
+        );
         for mode in modes {
             let flags = mode.flags();
             assert_eq!(flags.into_iter().filter(|enabled| *enabled).count(), 1);
         }
         assert_eq!(SearchMode::Quad.flags(), (false, true, false, false));
         assert_eq!(SearchMode::PathClass.flags(), (false, false, false, true));
-        assert_eq!(search_modes_for_layout(true, false, &kinds), vec![SearchMode::PathClass]);
+        assert_eq!(
+            search_modes_for_layout(true, false, &kinds),
+            vec![SearchMode::PathClass]
+        );
         assert_eq!(
             search_modes_for_layout(false, false, &kinds),
-            vec![SearchMode::PathClass, SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
+            vec![
+                SearchMode::PathClass,
+                SearchMode::B2b,
+                SearchMode::Quad,
+                SearchMode::Combo
+            ]
         );
-        assert_eq!(search_modes_for_layout(true, true, &kinds), Vec::<SearchMode>::new());
+        assert_eq!(
+            search_modes_for_layout(true, true, &kinds),
+            Vec::<SearchMode>::new()
+        );
         assert_eq!(
             search_modes_for_layout(false, true, &kinds),
             vec![SearchMode::B2b, SearchMode::Quad, SearchMode::Combo]
@@ -1500,7 +2203,7 @@ mod tests {
         let board = Board::new();
         let o = shape_cells(4, 0);
         assert_eq!(o, shape_cells(4, 1));
-        assert_eq!(shape_cells(1, 1), [(2,0),(2,1),(2,2),(2,3)]);
+        assert_eq!(shape_cells(1, 1), [(2, 0), (2, 1), (2, 2), (2, 3)]);
         assert!(board.fits(1, 0, 3, 18));
     }
 
@@ -1546,8 +2249,23 @@ mod tests {
         let mut by_cells = HashMap::new();
         // `Spin::None` is what movement/soft-drop operations leave behind.
         // At lock, the immobile O placement must still be classified as Mini.
-        record_placement(&board, 4, 0, 4, 38, Spin::None, -1, -1, &mut recorded, &mut by_cells);
-        let placement = by_cells.values().flatten().next().expect("grounded placement should be recorded");
+        record_placement(
+            &board,
+            4,
+            0,
+            4,
+            38,
+            Spin::None,
+            -1,
+            -1,
+            &mut recorded,
+            &mut by_cells,
+        );
+        let placement = by_cells
+            .values()
+            .flatten()
+            .next()
+            .expect("grounded placement should be recorded");
         assert_eq!(placement.spin, Spin::Mini);
     }
 
@@ -1578,12 +2296,23 @@ mod tests {
         let reachable = search_reachability(&board, 3);
         let target = [(6, 37), (5, 37), (4, 37), (4, 38)];
         let target_key = cells_key_from_positions(target);
-        let matches = reachable.by_cells.get(&target_key).expect("the L target placement should be indexed");
-        let placement = matches.iter().find(|candidate| candidate.x == 4 && candidate.y == 36 && candidate.rot == 2)
+        let matches = reachable
+            .by_cells
+            .get(&target_key)
+            .expect("the L target placement should be indexed");
+        let placement = matches
+            .iter()
+            .find(|candidate| candidate.x == 4 && candidate.y == 36 && candidate.rot == 2)
             .expect("the Fumen's L-South placement should be reachable");
         let path = reachable.path_to(placement);
-        assert!(path.iter().any(|operation| operation == "180"), "the route should use the TETR.IO 180 input: {path:?}");
-        assert!(path.iter().any(|operation| operation == "CW"), "the route should use the inward clockwise kick: {path:?}");
+        assert!(
+            path.iter().any(|operation| operation == "180"),
+            "the route should use the TETR.IO 180 input: {path:?}"
+        );
+        assert!(
+            path.iter().any(|operation| operation == "CW"),
+            "the route should use the inward clockwise kick: {path:?}"
+        );
         assert_eq!(path.last().map(String::as_str), Some("HD"));
     }
 
@@ -1592,11 +2321,18 @@ mod tests {
         let board = Board::new();
         let result = search_reachability(&board, 1);
         assert!(!result.by_cells.is_empty());
-        assert!(result.by_cells.values().flatten().any(|p| p.spin == Spin::None));
+        assert!(result
+            .by_cells
+            .values()
+            .flatten()
+            .any(|p| p.spin == Spin::None));
     }
 
     fn no_line_clear_before_final(lines: &[usize]) -> bool {
-        !lines.iter().take(lines.len().saturating_sub(1)).any(|&count| count > 0)
+        !lines
+            .iter()
+            .take(lines.len().saturating_sub(1))
+            .any(|&count| count > 0)
     }
 
     #[test]
@@ -1627,8 +2363,14 @@ mod tests {
         assert!(is_immobile(&board, 4, 0, 4, 38));
         // Spin::None represents a final translation/drop after the rotation;
         // the final immobile position is still an All-Spin Mini.
-        assert_eq!(classify_lock_spin(&board, 4, 0, 4, 38, Spin::None), Spin::Mini);
-        assert_eq!(classify_lock_spin(&board, 4, 0, 4, 38, Spin::Mini), Spin::Mini);
+        assert_eq!(
+            classify_lock_spin(&board, 4, 0, 4, 38, Spin::None),
+            Spin::Mini
+        );
+        assert_eq!(
+            classify_lock_spin(&board, 4, 0, 4, 38, Spin::Mini),
+            Spin::Mini
+        );
     }
 
     #[test]
@@ -1681,7 +2423,10 @@ mod tests {
             boundary: 0,
             hold: None,
             allow_hold: true,
-            current_remaining: ['I', 'O', 'S', 'Z', 'L', 'J'].iter().map(|c| c.to_string()).collect(),
+            current_remaining: ['I', 'O', 'S', 'Z', 'L', 'J']
+                .iter()
+                .map(|c| c.to_string())
+                .collect(),
             unknown_next_count: 4,
             third_bag_count: 0,
             next_bag_known: Vec::new(),
@@ -1725,10 +2470,18 @@ mod tests {
     #[test]
     fn queue_checker_can_place_two_i_pieces_from_separate_bag_segments() {
         let config = QueueCheckConfig {
-            current: None, queue: Vec::new(), boundary: 0, hold: Some("I".into()),
+            current: None,
+            queue: Vec::new(),
+            boundary: 0,
+            hold: Some("I".into()),
             allow_hold: true,
-            current_remaining: ['O', 'T', 'S', 'Z', 'L', 'J'].iter().map(|c| c.to_string()).collect(),
-            unknown_next_count: 7, third_bag_count: 2, next_bag_known: Vec::new(),
+            current_remaining: ['O', 'T', 'S', 'Z', 'L', 'J']
+                .iter()
+                .map(|c| c.to_string())
+                .collect(),
+            unknown_next_count: 7,
+            third_bag_count: 2,
+            next_bag_known: Vec::new(),
         };
         assert!(queue_order_can_build("ILTI", &config));
     }
@@ -1736,12 +2489,17 @@ mod tests {
     #[test]
     fn completely_unknown_queue_does_not_constrain_piece_order() {
         let config = QueueCheckConfig {
-            current: None, queue: Vec::new(), boundary: 0, hold: None, allow_hold: true,
+            current: None,
+            queue: Vec::new(),
+            boundary: 0,
+            hold: None,
+            allow_hold: true,
             current_remaining: BAG_ORDER.iter().map(|c| c.to_string()).collect(),
-            unknown_next_count: 0, third_bag_count: 0, next_bag_known: Vec::new(),
+            unknown_next_count: 0,
+            third_bag_count: 0,
+            next_bag_known: Vec::new(),
         };
         assert!(queue_order_can_build("T", &config));
         assert!(queue_order_can_build("IOT", &config));
     }
-
 }
