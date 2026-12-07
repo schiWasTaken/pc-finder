@@ -2171,7 +2171,13 @@ mod tests {
         );
         for mode in modes {
             let flags = mode.flags();
-            assert_eq!(flags.into_iter().filter(|enabled| *enabled).count(), 1);
+            assert_eq!(
+                [flags.0, flags.1, flags.2, flags.3]
+                    .iter()
+                    .filter(|&&enabled| enabled)
+                    .count(),
+                1
+            );
         }
         assert_eq!(SearchMode::Quad.flags(), (false, true, false, false));
         assert_eq!(SearchMode::PathClass.flags(), (false, false, false, true));
